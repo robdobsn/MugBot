@@ -21,9 +21,11 @@ M569 P2 S0                              ; physical drive 2 S sets direction
 M569 P3 S1                              ; physical drive 3 S sets direction
 M584 X1 Y0 Z2 E3                        ; set drive mapping
 M350 X16 Y16 Z16 E16 I1                 ; configure microstepping with interpolation
-M92 X46.00 Y533.33 Z3200.00 E420.00      ; set steps per mm
+; E units are microlitres of glaze: plunger 14952 steps/mm (534 units at 420 steps moved it 15mm),
+; syringe bore 13mm = 132.7 mm^2, so 14952/132.7 = 112.65 steps per uL (measured 2026-11-18)
+M92 X46.00 Y533.33 Z3200.00 E112.65      ; set steps per mm (X: per degree, E: per uL)
 M566 X900.00 Y900.00 Z12.00 E120.00     ; set maximum instantaneous speed changes (mm/min)
-M203 X3000.00 Y1500.00 Z1200.00 E1200.00 ; set maximum speeds (mm/min)
+M203 X3000.00 Y1500.00 Z1200.00 E6000.00 ; set maximum speeds (mm/min, E uL/min)
 M201 X500.00 Y500.00 Z120.00 E250.00     ; set accelerations (mm/s^2)
 M906 X400 Y400 Z400 E400 I30            ; set motor currents (mA) and motor idle factor in per cent
 M84 S30                                 ; Set idle timeout
