@@ -1,0 +1,8 @@
+; Run after mounting a mug:
+;  - handle pointing straight down (6 o'clock)
+;  - tool (probe or nozzle) jogged so it is over the base edge of the mug
+; Sets X0 = handle down (used by the rotation limits that keep the handle clear of the tool)
+; and Y0 = mug base.
+M561                            ; clear any old surface map
+G92 X0 Y0
+M117 "Mug origin set: handle down, Y0 at base"

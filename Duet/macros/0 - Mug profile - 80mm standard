@@ -1,0 +1,8 @@
+; Mug profile: ~80mm diameter mug, glazeable 5-85mm from the base, handle limits measured 2026-11-18
+; Copy this file for other mugs and adjust the numbers.
+; X = rotation in degrees (X0 = handle straight down). Handle touched tool at X+115 and was 10-20mm away at X-165.
+; Y = mm from the mug base (set by macro 1).
+M208 X-155 Y5 S1                ; minima: rotation limit (handle), start of glazeable band
+M208 X100 Y85 S0                ; maxima: rotation limit (handle), end of glazeable band
+M557 X-150:90 Y10:80 S30:17.5   ; probe grid: every 30 deg x 17.5mm (9 x 5 points)
+M117 "Profile: 80mm standard mug"

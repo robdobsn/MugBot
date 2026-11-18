@@ -1,0 +1,1028 @@
+diff --git a/WebUI/mugbot-ui/src/components/FileUploader.tsx b/WebUI/mugbot-ui/src/components/FileUploader.tsx
+index 9a409eb..c397f33 100644
+--- a/WebUI/mugbot-ui/src/components/FileUploader.tsx
++++ b/WebUI/mugbot-ui/src/components/FileUploader.tsx
+@@ -1,13 +1,13 @@
+ import { useRef, type ChangeEvent } from 'react'
+ 
+ interface FileUploaderProps {
+-  onFileLoad: (data: string, paths: any[], viewBox?: { width: number, height: number }) => void
++  onFileLoad: (data: string, paths: any[]) => void
+ }
+ 
+ function FileUploader({ onFileLoad }: FileUploaderProps) {
+   const fileInputRef = useRef<HTMLInputElement>(null)
+ 
+-  const parseSvgPaths = (svgContent: string): { paths: any[], viewBox: { width: number, height: number } | null } => {
++  const parseSvgPaths = (svgContent: string) => {
+     const parser = new DOMParser()
+     const svgDoc = parser.parseFromString(svgContent, 'image/svg+xml')
+     const paths: any[] = []
+@@ -18,29 +18,7 @@ function FileUploader({ onFileLoad }: FileUploaderProps) {
+     const parserError = svgDoc.querySelector('parsererror')
+     if (parserError) {
+       console.error('SVG parsing error:', parserError.textContent)
+-      return { paths, viewBox: null }
+-    }
+-    
+-    // Extract viewBox dimensions
+-    const svgElement = svgDoc.querySelector('svg')
+-    let viewBox = null
+-    if (svgElement) {
+-      const viewBoxAttr = svgElement.getAttribute('viewBox')
+-      if (viewBoxAttr) {
+-        const [, , width, height] = viewBoxAttr.split(/\s+/).map(parseFloat)
+-        viewBox = { width, height }
+-        console.log('SVG viewBox:', viewBox)
+-      } else {
+-        // Try width/height attributes
+-        const widthAttr = svgElement.getAttribute('width')
+-        const heightAttr = svgElement.getAttribute('height')
+-        if (widthAttr && heightAttr) {
+-          const width = parseFloat(widthAttr.replace(/mm|px/, ''))
+-          const height = parseFloat(heightAttr.replace(/mm|px/, ''))
+-          viewBox = { width, height }
+-          console.log('SVG dimensions from width/height:', viewBox)
+-        }
+-      }
++      return paths
+     }
+     
+     // Use wildcard selectors to find elements regardless of namespace
+@@ -52,7 +30,7 @@ function FileUploader({ onFileLoad }: FileUploaderProps) {
+     
+     if (pathElements.length === 0) {
+       console.warn('No path elements found in SVG')
+-      return { paths, viewBox }
++      return paths
+     }
+     pathElements.forEach((path, index) => {
+       const d = path.getAttribute('d')
+@@ -64,16 +42,9 @@ function FileUploader({ onFileLoad }: FileUploaderProps) {
+         let fill = path.getAttribute('fill') || 'none'
+         let strokeWidth = parseFloat(path.getAttribute('stroke-width') || '1')
+         
+-        // Extract transform from element or parent groups
+-        let transform = path.getAttribute('transform')
+-        
+-        // Check parent g element for inherited styles and transforms
++        // Check parent g element for inherited styles
+         let parent = path.parentElement
+         while (parent && parent.tagName !== 'svg') {
+-          // Get transform from parent if not already set
+-          if (!transform && parent.getAttribute('transform')) {
+-            transform = parent.getAttribute('transform')
+-          }
+           const parentStyle = parent.getAttribute('style')
+           if (parentStyle) {
+             if (fill === 'none') {
+@@ -104,14 +75,13 @@ function FileUploader({ onFileLoad }: FileUploaderProps) {
+           stroke = fill
+         }
+         
+-        console.log(`Path ${index} - stroke: ${stroke}, fill: ${fill}, strokeWidth: ${strokeWidth}, transform: ${transform || 'none'}`)
++        console.log(`Path ${index} - stroke: ${stroke}, fill: ${fill}, strokeWidth: ${strokeWidth}`)
+         
+         paths.push({
+           d,
+           fill: 'none', // Always use none for fill, only stroke outlines
+           stroke: stroke === 'none' ? 'black' : stroke,
+-          strokeWidth: strokeWidth || 1,
+-          transform: transform || null
++          strokeWidth: strokeWidth || 1
+         })
+       }
+     })
+@@ -218,7 +188,7 @@ function FileUploader({ onFileLoad }: FileUploaderProps) {
+       stroke: p.stroke,
+       strokeWidth: p.strokeWidth
+     })))
+-    return { paths, viewBox }
++    return paths
+   }
+ 
+   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+@@ -229,11 +199,10 @@ function FileUploader({ onFileLoad }: FileUploaderProps) {
+     reader.onload = (e) => {
+       const content = e.target?.result as string
+       if (content) {
+-        const result = parseSvgPaths(content)
+-        console.log('Parsed SVG paths:', result.paths)
+-        console.log('Total paths found:', result.paths.length)
+-        console.log('ViewBox:', result.viewBox)
+-        onFileLoad(content, result.paths, result.viewBox || undefined)
++        const paths = parseSvgPaths(content)
++        console.log('Parsed SVG paths:', paths)
++        console.log('Total paths found:', paths.length)
++        onFileLoad(content, paths)
+       }
+     }
+     reader.readAsText(file)
+diff --git a/WebUI/mugbot-ui/src/components/GCodeGenerator.tsx b/WebUI/mugbot-ui/src/components/GCodeGenerator.tsx
+index 191e1f6..b997f8d 100644
+--- a/WebUI/mugbot-ui/src/components/GCodeGenerator.tsx
++++ b/WebUI/mugbot-ui/src/components/GCodeGenerator.tsx
+@@ -1,15 +1,12 @@
+ import { useState } from 'react'
+ import { type MugParameters } from '../App'
+-import { extractClosedShapes, filterShapesBySize } from '../utils/shapeAnalysis'
+-import { generateInfillForShapes } from '../utils/infillGenerator'
+ 
+ interface GCodeGeneratorProps {
+   svgPaths: any[]
+   parameters: MugParameters
+-  viewBox?: { width: number, height: number }
+ }
+ 
+-function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps) {
++function GCodeGenerator({ svgPaths, parameters }: GCodeGeneratorProps) {
+   const [gcode, setGcode] = useState<string>('')
+   const [isGenerating, setIsGenerating] = useState(false)
+   const [isSending, setIsSending] = useState(false)
+@@ -52,9 +49,7 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+       svgPaths.forEach((pathData, pathIndex) => {
+         lines.push('; Path ' + (pathIndex + 1))
+         
+-        const rawPoints = parseSvgPathToGCode(pathData.d, parameters, pathData.transform)
+-        const pathPoints = simplifyPoints(rawPoints)
+-        lines.push('; Raw points: ' + rawPoints.length + ', Simplified: ' + pathPoints.length)
++        const pathPoints = parseSvgPathToGCode(pathData.d, parameters)
+         
+         if (pathPoints.length > 0) {
+           // Move to start without extrusion
+@@ -78,72 +73,6 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+         lines.push('')
+       })
+ 
+-      // Generate infill if enabled
+-      if (parameters.infill.enabled) {
+-        console.log('Infill is ENABLED, generating infill...')
+-        console.log('Infill parameters:', parameters.infill)
+-        lines.push('; Infill generation')
+-        lines.push('; Min Size: ' + parameters.infill.minSize + 'mm')
+-        lines.push('; Line Spacing: ' + parameters.infill.lineSpacing + 'mm')
+-        lines.push('; Angle: ' + parameters.infill.angle + '°')
+-        lines.push('')
+-        
+-        try {
+-          // Create SVG content from paths for shape extraction
+-          const svgContent = createSVGFromPaths(svgPaths)
+-          console.log('Created SVG content for infill analysis')
+-          
+-          // Extract closed shapes
+-          const allShapes = extractClosedShapes(svgContent)
+-          console.log('Extracted closed shapes:', allShapes.length)
+-          console.log('Closed shapes details:', allShapes)
+-          lines.push('; Found ' + allShapes.length + ' closed shapes')
+-          
+-          // Filter by minimum size
+-          const filteredShapes = filterShapesBySize(allShapes, parameters.infill.minSize)
+-          lines.push('; ' + filteredShapes.length + ' shapes meet minimum size requirement')
+-          lines.push('')
+-          
+-          // Generate infill for each shape
+-          const infillMap = generateInfillForShapes(filteredShapes, parameters.infill)
+-          
+-          let totalInfillLines = 0
+-          infillMap.forEach((infillLines, shapeId) => {
+-            if (infillLines.length > 0) {
+-              lines.push('; Infill for ' + shapeId + ' (' + infillLines.length + ' segments)')
+-              totalInfillLines += infillLines.length
+-              
+-              infillLines.forEach((line, lineIndex) => {
+-                // Convert infill line to mug coordinates
+-                const start = convertInfillPointToMugCoords(line.start, parameters)
+-                const end = convertInfillPointToMugCoords(line.end, parameters)
+-                
+-                // Move to start
+-                if (lineIndex === 0 || !isPointClose(infillLines[lineIndex - 1].end, line.start)) {
+-                  lines.push('G0 X' + start.x.toFixed(3) + ' Y' + start.y.toFixed(3) + ' F3000')
+-                }
+-                
+-                // Draw line
+-                const dx = end.x - start.x
+-                const dy = end.y - start.y
+-                const distance = Math.sqrt(dx * dx + dy * dy)
+-                const extrusion = distance * parameters.extrusionRate * 0.1
+-                
+-                lines.push('G1 X' + end.x.toFixed(3) + ' Y' + end.y.toFixed(3) + ' E' + extrusion.toFixed(5) + ' F1500')
+-              })
+-              
+-              lines.push('')
+-            }
+-          })
+-          
+-          lines.push('; Total infill segments: ' + totalInfillLines)
+-          lines.push('')
+-        } catch (error) {
+-          lines.push('; Error generating infill: ' + (error as Error).message)
+-          console.error('Infill generation error:', error)
+-        }
+-      }
+-
+       // GCODE footer
+       lines.push('; End of print')
+       lines.push('G0 Z5 F1000 ; Lift nozzle')
+@@ -161,40 +90,7 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+     }
+   }
+ 
+-  // Parse transform helpers to match visualization behavior
+-  const parseTransform = (transformStr: string | null): { a: number, b: number, c: number, d: number, e: number, f: number } | null => {
+-    if (!transformStr) return null
+-    const matrixMatch = transformStr.match(/matrix\(([-\d.,\s]+)\)/)
+-    if (matrixMatch) {
+-      const values = matrixMatch[1].split(/[\s,]+/).map(parseFloat)
+-      if (values.length === 6) {
+-        return { a: values[0], b: values[1], c: values[2], d: values[3], e: values[4], f: values[5] }
+-      }
+-    }
+-    const translateMatch = transformStr.match(/translate\(([-\d.,\s]+)\)/)
+-    if (translateMatch) {
+-      const values = translateMatch[1].split(/[\s,]+/).map(parseFloat)
+-      const tx = values[0] || 0
+-      const ty = values[1] || 0
+-      return { a: 1, b: 0, c: 0, d: 1, e: tx, f: ty }
+-    }
+-    const scaleMatch = transformStr.match(/scale\(([-\d.,\s]+)\)/)
+-    if (scaleMatch) {
+-      const values = scaleMatch[1].split(/[\s,]+/).map(parseFloat)
+-      const sx = values[0] || 1
+-      const sy = values[1] || sx
+-      return { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 }
+-    }
+-    return null
+-  }
+-
+-  const applyTransform = (x: number, y: number, matrix: { a: number, b: number, c: number, d: number, e: number, f: number }): [number, number] => {
+-    const newX = matrix.a * x + matrix.c * y + matrix.e
+-    const newY = matrix.b * x + matrix.d * y + matrix.f
+-    return [newX, newY]
+-  }
+-
+-  const parseSvgPathToGCode = (pathD: string, params: MugParameters, transformStr?: string | null): Array<{x: number, y: number}> => {
++  const parseSvgPathToGCode = (pathD: string, params: MugParameters): Array<{x: number, y: number}> => {
+     const points: Array<{x: number, y: number}> = []
+     const commands = pathD.match(/[MmLlHhVvCcSsQqTtAaZz][^MmLlHhVvCcSsQqTtAaZz]*/g) || []
+     
+@@ -203,52 +99,57 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+     let startX = 0
+     let startY = 0
+ 
+-    // Use viewBox dimensions to align with visualization
+-    const svgWidth = viewBox?.width || 280
+-    const svgHeight = viewBox?.height || 80
+-    const minX = 0
+-    const minY = 0
++    // Find SVG bounds
++    let minX = Infinity, maxX = -Infinity
++    let minY = Infinity, maxY = -Infinity
++    
++    commands.forEach(cmd => {
++      const coords = cmd.slice(1).trim().split(/[\s,]+/).map(parseFloat).filter(n => !isNaN(n))
++      
++      for (let i = 0; i < coords.length; i += 2) {
++        if (coords[i] !== undefined) {
++          minX = Math.min(minX, coords[i])
++          maxX = Math.max(maxX, coords[i])
++        }
++        if (coords[i + 1] !== undefined) {
++          minY = Math.min(minY, coords[i + 1])
++          maxY = Math.max(maxY, coords[i + 1])
++        }
++      }
++    })
+ 
+-    const transform = parseTransform(transformStr || null)
++    const svgWidth = maxX - minX || 1
++    const svgHeight = maxY - minY || 1
+ 
+     // Convert path commands to points
+     commands.forEach(cmd => {
+       const type = cmd[0]
+-      const isRelative = type === type.toLowerCase()
+       const coords = cmd.slice(1).trim().split(/[\s,]+/).map(parseFloat).filter(n => !isNaN(n))
+ 
+       switch (type.toUpperCase()) {
+         case 'M':
+           if (coords.length >= 2) {
+-            currentX = isRelative ? currentX + coords[0] : coords[0]
+-            currentY = isRelative ? currentY + coords[1] : coords[1]
++            currentX = type === 'M' ? coords[0] : currentX + coords[0]
++            currentY = type === 'M' ? coords[1] : currentY + coords[1]
+             startX = currentX
+             startY = currentY
+-            const [tx, ty] = transform ? applyTransform(currentX, currentY, transform) : [currentX, currentY]
+-            points.push(convertToMugCoords(tx, ty, minX, minY, svgWidth, svgHeight, params))
++            points.push(convertToMugCoords(currentX, currentY, minX, minY, svgWidth, svgHeight, params))
+           }
+           break
+ 
+-        case 'C': // Cubic Bezier curve
+-          for (let i = 0; i < coords.length; i += 6) {
+-            if (coords[i] !== undefined && coords[i + 1] !== undefined && 
+-                coords[i + 2] !== undefined && coords[i + 3] !== undefined &&
+-                coords[i + 4] !== undefined && coords[i + 5] !== undefined) {
+-              const cp1X = isRelative ? currentX + coords[i] : coords[i]
+-              const cp1Y = isRelative ? currentY + coords[i + 1] : coords[i + 1]
+-              const cp2X = isRelative ? currentX + coords[i + 2] : coords[i + 2]
+-              const cp2Y = isRelative ? currentY + coords[i + 3] : coords[i + 3]
+-              const newX = isRelative ? currentX + coords[i + 4] : coords[i + 4]
+-              const newY = isRelative ? currentY + coords[i + 5] : coords[i + 5]
++        case 'L':
++          for (let i = 0; i < coords.length; i += 2) {
++            if (coords[i] !== undefined && coords[i + 1] !== undefined) {
++              const newX = type === 'L' ? coords[i] : currentX + coords[i]
++              const newY = type === 'L' ? coords[i + 1] : currentY + coords[i + 1]
+               
+-              const steps = 10
++              // Add intermediate points for smooth curves
++              const steps = 5
+               for (let step = 1; step <= steps; step++) {
+                 const t = step / steps
+-                const mt = 1 - t
+-                const x = mt * mt * mt * currentX + 3 * mt * mt * t * cp1X + 3 * mt * t * t * cp2X + t * t * t * newX
+-                const y = mt * mt * mt * currentY + 3 * mt * mt * t * cp1Y + 3 * mt * t * t * cp2Y + t * t * t * newY
+-                const [tx, ty] = transform ? applyTransform(x, y, transform) : [x, y]
+-                points.push(convertToMugCoords(tx, ty, minX, minY, svgWidth, svgHeight, params))
++                const x = currentX + (newX - currentX) * t
++                const y = currentY + (newY - currentY) * t
++                points.push(convertToMugCoords(x, y, minX, minY, svgWidth, svgHeight, params))
+               }
+               
+               currentX = newX
+@@ -257,28 +158,16 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+           }
+           break
+ 
+-         case 'L':
+-          for (let i = 0; i < coords.length; i += 2) {
+-            if (coords[i] !== undefined && coords[i + 1] !== undefined) {
+-              const newX = isRelative ? currentX + coords[i] : coords[i]
+-              const newY = isRelative ? currentY + coords[i + 1] : coords[i + 1]
+-              
+-               // Straight line: add only the endpoint to avoid micro-steps
+-               const [tx, ty] = transform ? applyTransform(newX, newY, transform) : [newX, newY]
+-               points.push(convertToMugCoords(tx, ty, minX, minY, svgWidth, svgHeight, params))
+-              
+-              currentX = newX
+-              currentY = newY
+-            }
+-          }
+-          break
+-
+         case 'H':
+           for (let i = 0; i < coords.length; i++) {
+             if (coords[i] !== undefined) {
+-              const newX = isRelative ? currentX + coords[i] : coords[i]
+-               const [tx, ty] = transform ? applyTransform(newX, currentY, transform) : [newX, currentY]
+-               points.push(convertToMugCoords(tx, ty, minX, minY, svgWidth, svgHeight, params))
++              const newX = type === 'H' ? coords[i] : currentX + coords[i]
++              const steps = 5
++              for (let step = 1; step <= steps; step++) {
++                const t = step / steps
++                const x = currentX + (newX - currentX) * t
++                points.push(convertToMugCoords(x, currentY, minX, minY, svgWidth, svgHeight, params))
++              }
+               currentX = newX
+             }
+           }
+@@ -287,9 +176,13 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+         case 'V':
+           for (let i = 0; i < coords.length; i++) {
+             if (coords[i] !== undefined) {
+-              const newY = isRelative ? currentY + coords[i] : coords[i]
+-               const [tx, ty] = transform ? applyTransform(currentX, newY, transform) : [currentX, newY]
+-               points.push(convertToMugCoords(tx, ty, minX, minY, svgWidth, svgHeight, params))
++              const newY = type === 'V' ? coords[i] : currentY + coords[i]
++              const steps = 5
++              for (let step = 1; step <= steps; step++) {
++                const t = step / steps
++                const y = currentY + (newY - currentY) * t
++                points.push(convertToMugCoords(currentX, y, minX, minY, svgWidth, svgHeight, params))
++              }
+               currentY = newY
+             }
+           }
+@@ -299,10 +192,10 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+           for (let i = 0; i < coords.length; i += 4) {
+             if (coords[i] !== undefined && coords[i + 1] !== undefined && 
+                 coords[i + 2] !== undefined && coords[i + 3] !== undefined) {
+-              const cpX = isRelative ? currentX + coords[i] : coords[i]
+-              const cpY = isRelative ? currentY + coords[i + 1] : coords[i + 1]
+-              const newX = isRelative ? currentX + coords[i + 2] : coords[i + 2]
+-              const newY = isRelative ? currentY + coords[i + 3] : coords[i + 3]
++              const cpX = type === 'Q' ? coords[i] : currentX + coords[i]
++              const cpY = type === 'Q' ? coords[i + 1] : currentY + coords[i + 1]
++              const newX = type === 'Q' ? coords[i + 2] : currentX + coords[i + 2]
++              const newY = type === 'Q' ? coords[i + 3] : currentY + coords[i + 3]
+               
+               // Approximate quadratic bezier with line segments
+               const steps = 5
+@@ -310,8 +203,7 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+                 const t = step / steps
+                 const x = (1 - t) * (1 - t) * currentX + 2 * (1 - t) * t * cpX + t * t * newX
+                 const y = (1 - t) * (1 - t) * currentY + 2 * (1 - t) * t * cpY + t * t * newY
+-                const [tx, ty] = transform ? applyTransform(x, y, transform) : [x, y]
+-                points.push(convertToMugCoords(tx, ty, minX, minY, svgWidth, svgHeight, params))
++                points.push(convertToMugCoords(x, y, minX, minY, svgWidth, svgHeight, params))
+               }
+               
+               currentX = newX
+@@ -320,10 +212,15 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+           }
+           break
+ 
+-         case 'Z':
++        case 'Z':
+           if (startX !== currentX || startY !== currentY) {
+-            const [tx, ty] = transform ? applyTransform(startX, startY, transform) : [startX, startY]
+-            points.push(convertToMugCoords(tx, ty, minX, minY, svgWidth, svgHeight, params))
++            const steps = 5
++            for (let step = 1; step <= steps; step++) {
++              const t = step / steps
++              const x = currentX + (startX - currentX) * t
++              const y = currentY + (startY - currentY) * t
++              points.push(convertToMugCoords(x, y, minX, minY, svgWidth, svgHeight, params))
++            }
+           }
+           currentX = startX
+           currentY = startY
+@@ -334,39 +231,6 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+     return points
+   }
+ 
+-  // Simplify: remove tiny moves and merge collinear points
+-  const simplifyPoints = (pts: Array<{x: number, y: number}>): Array<{x: number, y: number}> => {
+-    if (pts.length <= 2) return pts
+-    const epsilon = 0.01 // mm
+-    const out: Array<{x: number, y: number}> = [pts[0]]
+-    for (let i = 1; i < pts.length; i++) {
+-      const prev = out[out.length - 1]
+-      const cur = pts[i]
+-      const dx = cur.x - prev.x
+-      const dy = cur.y - prev.y
+-      const dist = Math.sqrt(dx*dx + dy*dy)
+-      if (dist < epsilon) continue
+-      // Attempt collinearity merge with previous segment
+-      if (out.length >= 2) {
+-        const a = out[out.length - 2]
+-        const b = prev
+-        const c = cur
+-        const abx = b.x - a.x, aby = b.y - a.y
+-        const bcx = c.x - b.x, bcy = c.y - b.y
+-        const cross = Math.abs(abx * bcy - aby * bcx)
+-        const abLen = Math.sqrt(abx*abx + aby*aby)
+-        const bcLen = Math.sqrt(bcx*bcx + bcy*bcy)
+-        if (abLen > 0 && bcLen > 0 && cross / (abLen * bcLen) < 1e-6) {
+-          // Collinear: replace prev with cur
+-          out[out.length - 1] = cur
+-          continue
+-        }
+-      }
+-      out.push(cur)
+-    }
+-    return out
+-  }
+-
+   const convertToMugCoords = (
+     svgX: number,
+     svgY: number,
+@@ -392,45 +256,6 @@ function GCodeGenerator({ svgPaths, parameters, viewBox }: GCodeGeneratorProps)
+     return { x, y }
+   }
+ 
+-  const convertInfillPointToMugCoords = (
+-    point: { x: number, y: number },
+-    params: MugParameters
+-  ): { x: number, y: number } => {
+-    // Match visualization's coordinate mapping (flip X and Y relative to viewBox)
+-    const svgWidth = viewBox?.width || 280
+-    const svgHeight = viewBox?.height || 80
+-    const minX = 0
+-    const minY = 0
+-    const xInMm = (svgWidth - (point.x - minX)) + params.xOffset
+-    const yInMm = (svgHeight - (point.y - minY)) + params.yOffset
+-    return { x: xInMm, y: yInMm }
+-  }
+-
+-  const createSVGFromPaths = (paths: any[]): string => {
+-    const pathElements = paths.map((p, i) => {
+-      const transformAttr = p.transform ? ` transform="${p.transform}"` : ''
+-      const styleAttr = p.style ? ` style="${p.style}"` : ''
+-      const fillAttr = p.fill ? ` fill="${p.fill}"` : ''
+-      const fillOpacityAttr = p.fillOpacity !== undefined ? ` fill-opacity="${p.fillOpacity}"` : ''
+-      return `<path id="path-${i}" d="${p.d}"${transformAttr}${styleAttr}${fillAttr}${fillOpacityAttr} />`
+-    }).join('\n')
+-    
+-    return `<?xml version="1.0" encoding="UTF-8"?>
+-<svg xmlns="http://www.w3.org/2000/svg">
+-${pathElements}
+-</svg>`
+-  }
+-
+-  const isPointClose = (
+-    p1: { x: number, y: number },
+-    p2: { x: number, y: number },
+-    tolerance: number = 0.01
+-  ): boolean => {
+-    const dx = p2.x - p1.x
+-    const dy = p2.y - p1.y
+-    return Math.sqrt(dx * dx + dy * dy) < tolerance
+-  }
+-
+   const downloadGCode = () => {
+     if (!gcode) return
+ 
+diff --git a/WebUI/mugbot-ui/src/components/MugVisualization.tsx b/WebUI/mugbot-ui/src/components/MugVisualization.tsx
+index bf38592..d31aee6 100644
+--- a/WebUI/mugbot-ui/src/components/MugVisualization.tsx
++++ b/WebUI/mugbot-ui/src/components/MugVisualization.tsx
+@@ -1,27 +1,22 @@
+-import { useRef, useEffect, useMemo } from 'react'
++import { useRef, useEffect, useState, useMemo } from 'react'
+ import { Canvas, useFrame } from '@react-three/fiber'
+ import { OrbitControls, PerspectiveCamera } from '@react-three/drei'
+ import * as THREE from 'three'
+ import { type MugParameters } from '../App'
+-import { extractClosedShapes, filterShapesBySize } from '../utils/shapeAnalysis'
+-import { generateInfillForShapes } from '../utils/infillGenerator'
+ 
+ interface MugVisualizationProps {
+   svgPaths: any[]
+   parameters: MugParameters
+-  viewBox?: { width: number, height: number }
+ }
+ 
+ interface MugMeshProps {
+   svgPaths: any[]
+   parameters: MugParameters
+-  viewBox?: { width: number, height: number }
+ }
+ 
+-function MugMesh({ svgPaths, parameters, viewBox }: MugMeshProps) {
++function MugMesh({ svgPaths, parameters }: MugMeshProps) {
+   const mugRef = useRef<THREE.Mesh>(null)
+   const pathsRef = useRef<THREE.Group>(null)
+-  const infillRef = useRef<THREE.Group>(null)
+   const handleRef = useRef<THREE.Group>(null)
+ 
+   useFrame(() => {
+@@ -31,9 +26,6 @@ function MugMesh({ svgPaths, parameters, viewBox }: MugMeshProps) {
+     if (pathsRef.current) {
+       pathsRef.current.rotation.y += 0.002
+     }
+-    if (infillRef.current) {
+-      infillRef.current.rotation.y += 0.002
+-    }
+     if (handleRef.current) {
+       handleRef.current.rotation.y += 0.002
+     }
+@@ -55,8 +47,7 @@ function MugMesh({ svgPaths, parameters, viewBox }: MugMeshProps) {
+ 
+     svgPaths.forEach((pathData, index) => {
+       console.log(`Processing path ${index}:`, pathData.d)
+-      console.log(`Path ${index} transform:`, pathData.transform)
+-      const points = parseSvgPath(pathData.d, parameters, viewBox, pathData.transform)
++      const points = parseSvgPath(pathData.d, parameters)
+       console.log(`Path ${index} generated ${points.length} 3D points`)
+       
+       if (points.length > 1) {
+@@ -75,154 +66,7 @@ function MugMesh({ svgPaths, parameters, viewBox }: MugMeshProps) {
+     return group
+   }
+ 
+-  // Create infill geometry
+-  const createInfillGeometry = () => {
+-    if (!parameters.infill.enabled || svgPaths.length === 0) {
+-      return null
+-    }
+-
+-    console.log('Creating infill geometry...')
+-    const group = new THREE.Group()
+-
+-    try {
+-      // Create SVG content from paths
+-      const svgContent = createSVGFromPaths(svgPaths)
+-      
+-      // Extract closed shapes
+-      const allShapes = extractClosedShapes(svgContent)
+-      console.log('Infill: Found', allShapes.length, 'closed shapes')
+-      
+-      // Filter by minimum size
+-      const filteredShapes = filterShapesBySize(allShapes, parameters.infill.minSize)
+-      console.log('Infill: ', filteredShapes.length, 'shapes meet minimum size')
+-      
+-      // Generate infill for each shape
+-      const infillMap = generateInfillForShapes(filteredShapes, parameters.infill)
+-      
+-      let totalLines = 0
+-      infillMap.forEach((infillLines) => {
+-        infillLines.forEach(line => {
+-          // Convert infill line to 3D points on mug surface
+-          const surfaceOffset = 0.3 // mm: lift infill slightly off surface to avoid z-fighting
+-          const start = convertInfillPointToMugSurface(line.start, parameters, mugRadius + surfaceOffset)
+-          const end = convertInfillPointToMugSurface(line.end, parameters, mugRadius + surfaceOffset)
+-          
+-          const points = [start, end]
+-          const geometry = new THREE.BufferGeometry().setFromPoints(points)
+-          const material = new THREE.LineBasicMaterial({ 
+-            color: 0x0066ff,  // Blue for infill
+-            linewidth: 1,
+-            opacity: 0.7,
+-            transparent: true,
+-            depthTest: false,
+-            depthWrite: false
+-          })
+-          const lineObj = new THREE.Line(geometry, material)
+-          // Ensure infill renders on top of mug surface
+-          lineObj.renderOrder = 2
+-          group.add(lineObj)
+-          totalLines++
+-        })
+-      })
+-      
+-      console.log('Infill: Created', totalLines, 'line segments')
+-    } catch (error) {
+-      console.error('Error creating infill geometry:', error)
+-    }
+-
+-    return group
+-  }
+-
+-  // Helper to create SVG content from paths
+-  const createSVGFromPaths = (paths: any[]): string => {
+-    const pathElements = paths.map((p, i) => {
+-      const transformAttr = p.transform ? ` transform="${p.transform}"` : ''
+-      const styleAttr = p.style ? ` style="${p.style}"` : ''
+-      const fillAttr = p.fill ? ` fill="${p.fill}"` : ''
+-      const fillOpacityAttr = p.fillOpacity !== undefined ? ` fill-opacity="${p.fillOpacity}"` : ''
+-      return `<path id="path-${i}" d="${p.d}"${transformAttr}${styleAttr}${fillAttr}${fillOpacityAttr} />`
+-    }).join('\n')
+-    
+-    return `<?xml version="1.0" encoding="UTF-8"?>
+-<svg xmlns="http://www.w3.org/2000/svg">
+-${pathElements}
+-</svg>`
+-  }
+-
+-  // Convert infill point to mug surface
+-  const convertInfillPointToMugSurface = (
+-    point: { x: number, y: number },
+-    params: MugParameters,
+-    radius: number
+-  ): THREE.Vector3 => {
+-    // Infill points are in SVG coordinates (mm)
+-    // Need to match the conversion used for SVG paths
+-    const svgWidth = viewBox?.width || 280
+-    const svgHeight = viewBox?.height || 80
+-    const minX = 0
+-    const minY = 0
+-    
+-    // Apply the same transformation as SVG paths
+-    // Invert X for left-to-right rendering
+-    const xInMm = (svgWidth - (point.x - minX)) + params.xOffset
+-    // Flip Y coordinate (SVG Y increases downward, mug Y increases upward)
+-    const yInMm = (svgHeight - (point.y - minY)) + params.yOffset
+-
+-    // Map to cylindrical coordinates with handle offset
+-    const handleXPosition = -20 // mm
+-    const angleOffset = (handleXPosition / params.xRange) * Math.PI * 2
+-    const angle = (xInMm / params.xRange) * Math.PI * 2 - angleOffset
+-    const height = (yInMm / params.yRange) * params.yRange - params.yRange / 2
+-
+-    const x = radius * Math.cos(angle)
+-    const y = height
+-    const z = radius * Math.sin(angle)
+-
+-    return new THREE.Vector3(x, y, z)
+-  }
+-
+-  // Parse SVG transform matrix
+-  const parseTransform = (transformStr: string | null): { a: number, b: number, c: number, d: number, e: number, f: number } | null => {
+-    if (!transformStr) return null
+-    
+-    // Parse matrix(a,b,c,d,e,f) format
+-    const matrixMatch = transformStr.match(/matrix\(([-\d.,\s]+)\)/)
+-    if (matrixMatch) {
+-      const values = matrixMatch[1].split(/[\s,]+/).map(parseFloat)
+-      if (values.length === 6) {
+-        return { a: values[0], b: values[1], c: values[2], d: values[3], e: values[4], f: values[5] }
+-      }
+-    }
+-    
+-    // Parse translate(x,y) format
+-    const translateMatch = transformStr.match(/translate\(([-\d.,\s]+)\)/)
+-    if (translateMatch) {
+-      const values = translateMatch[1].split(/[\s,]+/).map(parseFloat)
+-      const tx = values[0] || 0
+-      const ty = values[1] || 0
+-      return { a: 1, b: 0, c: 0, d: 1, e: tx, f: ty }
+-    }
+-    
+-    // Parse scale(x,y) format
+-    const scaleMatch = transformStr.match(/scale\(([-\d.,\s]+)\)/)
+-    if (scaleMatch) {
+-      const values = scaleMatch[1].split(/[\s,]+/).map(parseFloat)
+-      const sx = values[0] || 1
+-      const sy = values[1] || sx
+-      return { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 }
+-    }
+-    
+-    return null
+-  }
+-  
+-  // Apply transform matrix to point
+-  const applyTransform = (x: number, y: number, matrix: { a: number, b: number, c: number, d: number, e: number, f: number }): [number, number] => {
+-    const newX = matrix.a * x + matrix.c * y + matrix.e
+-    const newY = matrix.b * x + matrix.d * y + matrix.f
+-    return [newX, newY]
+-  }
+-
+-  const parseSvgPath = (pathD: string, params: MugParameters, vb?: { width: number, height: number }, transformStr?: string | null): THREE.Vector3[] => {
++  const parseSvgPath = (pathD: string, params: MugParameters): THREE.Vector3[] => {
+     const points: THREE.Vector3[] = []
+     const commands = pathD.match(/[MmLlHhVvCcSsQqTtAaZz][^MmLlHhVvCcSsQqTtAaZz]*/g) || []
+     
+@@ -231,17 +75,25 @@ ${pathElements}
+     let startX = 0
+     let startY = 0
+ 
+-    // Use viewBox dimensions if available, otherwise calculate bounds
+-    const svgWidth = vb?.width || 280
+-    const svgHeight = vb?.height || 80
+-    const minX = 0
+-    const minY = 0
++    // Find SVG bounds for normalization
++    let minX = Infinity, maxX = -Infinity
++    let minY = Infinity, maxY = -Infinity
+     
+-    // Parse transform if provided
+-    const transform = parseTransform(transformStr || null)
++    commands.forEach(cmd => {
++      const coords = cmd.slice(1).trim().split(/[\s,]+/).map(parseFloat).filter(n => !isNaN(n))
++      
++      for (let i = 0; i < coords.length; i += 2) {
++        if (coords[i] !== undefined) minX = Math.min(minX, coords[i])
++        if (coords[i] !== undefined) maxX = Math.max(maxX, coords[i])
++        if (coords[i + 1] !== undefined) minY = Math.min(minY, coords[i + 1])
++        if (coords[i + 1] !== undefined) maxY = Math.max(maxY, coords[i + 1])
++      }
++    })
++
++    const svgWidth = maxX - minX || 1
++    const svgHeight = maxY - minY || 1
+     
+-    console.log('Using SVG dimensions:', { svgWidth, svgHeight, minX, minY })
+-    console.log('Transform matrix:', transform)
++    console.log('SVG bounds:', { minX, maxX, minY, maxY, svgWidth, svgHeight })
+ 
+     commands.forEach(cmd => {
+       const type = cmd[0]
+@@ -254,10 +106,8 @@ ${pathElements}
+             currentY = type === 'M' ? coords[1] : currentY + coords[1]
+             startX = currentX
+             startY = currentY
+-            // Apply transform if present
+-            let [transformedX, transformedY] = transform ? applyTransform(currentX, currentY, transform) : [currentX, currentY]
+             // Add the starting point
+-            points.push(convertToMugSurface(transformedX, transformedY, minX, minY, svgWidth, svgHeight, mugRadius, params))
++            points.push(convertToMugSurface(currentX, currentY, minX, minY, svgWidth, svgHeight, mugRadius, params))
+           }
+           break
+ 
+@@ -273,8 +123,7 @@ ${pathElements}
+                 const t = step / steps
+                 const x = currentX + (newX - currentX) * t
+                 const y = currentY + (newY - currentY) * t
+-                const [tx, ty] = transform ? applyTransform(x, y, transform) : [x, y]
+-                points.push(convertToMugSurface(tx, ty, minX, minY, svgWidth, svgHeight, mugRadius, params))
++                points.push(convertToMugSurface(x, y, minX, minY, svgWidth, svgHeight, mugRadius, params))
+               }
+               
+               currentX = newX
+@@ -291,8 +140,7 @@ ${pathElements}
+               for (let step = 0; step <= steps; step++) {
+                 const t = step / steps
+                 const x = currentX + (newX - currentX) * t
+-                const [tx, ty] = transform ? applyTransform(x, currentY, transform) : [x, currentY]
+-                points.push(convertToMugSurface(tx, ty, minX, minY, svgWidth, svgHeight, mugRadius, params))
++                points.push(convertToMugSurface(x, currentY, minX, minY, svgWidth, svgHeight, mugRadius, params))
+               }
+               currentX = newX
+             }
+@@ -307,43 +155,13 @@ ${pathElements}
+               for (let step = 0; step <= steps; step++) {
+                 const t = step / steps
+                 const y = currentY + (newY - currentY) * t
+-                const [tx, ty] = transform ? applyTransform(currentX, y, transform) : [currentX, y]
+-                points.push(convertToMugSurface(tx, ty, minX, minY, svgWidth, svgHeight, mugRadius, params))
++                points.push(convertToMugSurface(currentX, y, minX, minY, svgWidth, svgHeight, mugRadius, params))
+               }
+               currentY = newY
+             }
+           }
+           break
+ 
+-        case 'C': // Cubic Bezier curve
+-          for (let i = 0; i < coords.length; i += 6) {
+-            if (coords[i] !== undefined && coords[i + 1] !== undefined && 
+-                coords[i + 2] !== undefined && coords[i + 3] !== undefined &&
+-                coords[i + 4] !== undefined && coords[i + 5] !== undefined) {
+-              const cp1X = type === 'C' ? coords[i] : currentX + coords[i]
+-              const cp1Y = type === 'C' ? coords[i + 1] : currentY + coords[i + 1]
+-              const cp2X = type === 'C' ? coords[i + 2] : currentX + coords[i + 2]
+-              const cp2Y = type === 'C' ? coords[i + 3] : currentY + coords[i + 3]
+-              const newX = type === 'C' ? coords[i + 4] : currentX + coords[i + 4]
+-              const newY = type === 'C' ? coords[i + 5] : currentY + coords[i + 5]
+-              
+-              // Approximate cubic bezier with line segments
+-              const steps = 10
+-              for (let step = 0; step <= steps; step++) {
+-                const t = step / steps
+-                const mt = 1 - t
+-                const x = mt * mt * mt * currentX + 3 * mt * mt * t * cp1X + 3 * mt * t * t * cp2X + t * t * t * newX
+-                const y = mt * mt * mt * currentY + 3 * mt * mt * t * cp1Y + 3 * mt * t * t * cp2Y + t * t * t * newY
+-                const [tx, ty] = transform ? applyTransform(x, y, transform) : [x, y]
+-                points.push(convertToMugSurface(tx, ty, minX, minY, svgWidth, svgHeight, mugRadius, params))
+-              }
+-              
+-              currentX = newX
+-              currentY = newY
+-            }
+-          }
+-          break
+-
+         case 'Q': // Quadratic Bezier curve
+           for (let i = 0; i < coords.length; i += 4) {
+             if (coords[i] !== undefined && coords[i + 1] !== undefined && 
+@@ -359,8 +177,7 @@ ${pathElements}
+                 const t = step / steps
+                 const x = (1 - t) * (1 - t) * currentX + 2 * (1 - t) * t * cpX + t * t * newX
+                 const y = (1 - t) * (1 - t) * currentY + 2 * (1 - t) * t * cpY + t * t * newY
+-                const [tx, ty] = transform ? applyTransform(x, y, transform) : [x, y]
+-                points.push(convertToMugSurface(tx, ty, minX, minY, svgWidth, svgHeight, mugRadius, params))
++                points.push(convertToMugSurface(x, y, minX, minY, svgWidth, svgHeight, mugRadius, params))
+               }
+               
+               currentX = newX
+@@ -376,8 +193,7 @@ ${pathElements}
+               const t = step / steps
+               const x = currentX + (startX - currentX) * t
+               const y = currentY + (startY - currentY) * t
+-              const [tx, ty] = transform ? applyTransform(x, y, transform) : [x, y]
+-              points.push(convertToMugSurface(tx, ty, minX, minY, svgWidth, svgHeight, mugRadius, params))
++              points.push(convertToMugSurface(x, y, minX, minY, svgWidth, svgHeight, mugRadius, params))
+             }
+           }
+           currentX = startX
+@@ -408,11 +224,8 @@ ${pathElements}
+ 
+     // Map to mug dimensions using actual mm values
+     // X wraps around the cylinder (xRange is the usable circumference in mm)
+-    // Handle is at X=-20mm, so X=0 should be 20mm from handle position
+     // Calculate angle as a fraction of the full circumference (2π radians)
+-    const handleXPosition = -20 // mm
+-    const angleOffset = (handleXPosition / params.xRange) * Math.PI * 2
+-    const angle = (xInMm / params.xRange) * Math.PI * 2 - angleOffset
++    const angle = (xInMm / params.xRange) * Math.PI * 2
+     // Y is vertical height (yRange is the height in mm), centered
+     const height = (yInMm / params.yRange) * params.yRange - params.yRange / 2
+ 
+@@ -424,8 +237,7 @@ ${pathElements}
+     return new THREE.Vector3(x, y, z)
+   }
+ 
+-  const pathGroup = useMemo(() => createPathGeometry(), [svgPaths, parameters, viewBox])
+-  const infillGroup = useMemo(() => createInfillGeometry(), [svgPaths, parameters, viewBox])
++  const pathGroup = useMemo(() => createPathGeometry(), [svgPaths, parameters])
+ 
+   // Update the pathsRef when pathGroup changes
+   useEffect(() => {
+@@ -434,75 +246,39 @@ ${pathElements}
+     }
+   }, [pathGroup])
+ 
+-  // Update the infillRef when infillGroup changes
+-  useEffect(() => {
+-    if (infillRef.current && infillGroup) {
+-      console.log('Updating infillRef with new geometry')
+-    }
+-  }, [infillGroup])
+-
+-  // Create handle on the side of the mug at X=-20mm (rotation position)
++  // Create handle at X=-20mm position
+   const handleGroup = useMemo(() => {
+     const group = new THREE.Group()
+-    const handleWidth = 15 // 15mm wide (how far it extends from mug radially) - CONSTANT
+-    const handleMargin = 10 // 10mm margin from top and bottom of mug
+-    const handleHeight = mugHeight - (2 * handleMargin) // Height spans from 10mm from bottom to 10mm from top
+-    const handleThickness = 3 // 3mm tube thickness
+-    const handleXPosition = -20 // -20mm in the X coordinate system (rotation around mug)
++    const handleWidth = 18 // 18mm wide (depth from mug)
++    const handleHeight = 60 // 60mm high
++    const handleDepth = 4 // thickness of the handle material
++    const xPosition = -20 // -20mm from center
+     
+-    // Calculate the angle for X=-20mm around the circumference
+-    const angle = (handleXPosition / parameters.xRange) * 2 * Math.PI
++    // Calculate angle for X position on cylinder
++    const angle = (xPosition / parameters.xRange) * (2 * Math.PI)
+     
+-    // Create handle as a vertical torus (semicircle)
+-    // The torus by default is in the XY plane - we need it in a radial-vertical plane
+-    const torusGeometry = new THREE.TorusGeometry(
+-      handleWidth / 2,  // major radius - CONSTANT, determines how far it sticks out
+-      handleThickness / 2,  // minor radius (tube thickness)
+-      16,  // tubular segments
+-      32,  // radial segments
+-      Math.PI  // arc length (semicircle)
+-    )
++    // Position the handle attached to the outer surface of the mug
++    const handleOuterRadius = mugRadius + handleWidth / 2
++    const handleX = handleOuterRadius * Math.cos(angle)
++    const handleZ = handleOuterRadius * Math.sin(angle)
+     
++    // Create handle using a torus (vertical orientation)
++    const torusGeometry = new THREE.TorusGeometry(handleHeight / 2, handleDepth / 2, 8, 16, Math.PI)
+     const handleMaterial = new THREE.MeshStandardMaterial({ 
+-      color: "#cccccc",
+-      transparent: false,
+-      opacity: 1
++      color: "#e0e0e0",
++      transparent: true,
++      opacity: 0.5
+     })
+-    
+     const torus = new THREE.Mesh(torusGeometry, handleMaterial)
+     
+-    // The torus starts in XY plane (horizontal circle)
+-    // After rotation around Z by 90°, X becomes -Y and Y becomes X
+-    // So to stretch it vertically (final Z direction), we need to scale X initially
+-    
+-    // Step 1: Scale first - scale in X which will become the vertical after rotation
+-    torus.scale.set(handleHeight / handleWidth, 1, 1)
+-    
+-    // Step 2: Rotate 90° around Z to orient the semicircle vertically
+-    torus.rotation.z = Math.PI / 2
+-    
+-    // Step 3: Flip it 180° around Y so it curves outward instead of inward
+-    torus.rotation.y = Math.PI
+-    
+-    // Step 4: Move the torus forward (in local X) so it's at the mug surface
+-    // Also shift it vertically so the top is 10mm from top of mug and bottom is 10mm from bottom
+-    // The handle center should be at Y=0, so we don't need vertical offset since mug is centered at Y=0
+-    torus.position.set(mugRadius, 0, 0)
++    // Position and rotate the handle (vertical orientation, facing outward)
++    torus.position.set(handleX, 0, handleZ)
++    torus.rotation.y = angle - Math.PI / 2 // rotate to face outward from mug
++    torus.scale.x = handleWidth / handleHeight // make it narrower horizontally
+     
+-    // Step 5: Create a group and rotate it around Y axis (vertical) to the correct angular position
+-    // The handle will be in a vertical plane passing through the mug center
+-    const handleWithRotation = new THREE.Group()
+-    handleWithRotation.add(torus)
+-    handleWithRotation.rotation.y = angle
+-    
+-    // The mug is centered at Y=0, so top is at +mugHeight/2 and bottom is at -mugHeight/2
+-    // We want the handle to span from (bottom + 10mm) to (top - 10mm)
+-    // The handle center should be at Y=0 (mug center) which is already correct
+-    // No vertical adjustment needed since handle and mug are both centered at Y=0
+-    
+-    group.add(handleWithRotation)
++    group.add(torus)
+     return group
+-  }, [mugRadius, parameters.xRange, mugHeight])
++  }, [parameters.xRange, mugRadius, mugHeight])
+ 
+   return (
+     <>
+@@ -525,18 +301,13 @@ ${pathElements}
+         <primitive object={pathGroup} ref={pathsRef} />
+       )}
+ 
+-      {/* Infill lines */}
+-      {infillGroup && (
+-        <primitive object={infillGroup} ref={infillRef} />
+-      )}
+-
+       {/* Grid helper */}
+       <gridHelper args={[100, 10]} position={[0, -mugHeight / 2 - 1, 0]} />
+     </>
+   )
+ }
+ 
+-function MugVisualization({ svgPaths, parameters, viewBox }: MugVisualizationProps) {
++function MugVisualization({ svgPaths, parameters }: MugVisualizationProps) {
+   return (
+     <div style={{ width: '100%', height: '800px', background: '#f0f0f0' }}>
+       <Canvas>
+@@ -547,7 +318,7 @@ function MugVisualization({ svgPaths, parameters, viewBox }: MugVisualizationPro
+         <directionalLight position={[10, 10, 5]} intensity={1} />
+         <directionalLight position={[-10, -10, -5]} intensity={0.5} />
+         
+-        <MugMesh svgPaths={svgPaths} parameters={parameters} viewBox={viewBox} />
++        <MugMesh svgPaths={svgPaths} parameters={parameters} />
+       </Canvas>
+       
+       {svgPaths.length === 0 && (

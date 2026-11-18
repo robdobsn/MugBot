@@ -1,0 +1,7 @@
+; Lift the tool well clear and turn the handle straight down for removing/mounting a mug
+; or swapping probe / extruder
+G90
+G1 Z25 F600
+G1 X0 F1800
+M400
+M117 "Parked"
