@@ -135,7 +135,8 @@ def main():
     part_a = head + ["G90", "M83", "G1 Z5 F1200",
                      f"G1 X{gx(s0):.3f} Y{gy(y0):.3f} F3000",
                      f"G1 E{a.purge:.2f} F300"]
-    part_b = head + ["G90", "M83"] + out + ["G1 Z8 F1200", "G1 X0 Y40 F3000"]
+    # Finish with the nozzle lifted and moved to the rim end so the work can be inspected/photographed
+    part_b = head + ["G90", "M83"] + out + ["G1 Z20 F1200", "G1 Y85 F1500"]
 
     os.makedirs(a.out_dir, exist_ok=True)
     for suffix, lines in (("A-purge", part_a), ("B-draw", part_b)):

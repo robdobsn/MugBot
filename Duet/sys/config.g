@@ -34,7 +34,7 @@ M915 P0:1:2 F1 R0		        ; Stall detection
 ; Axis Limits
 ; X is mug rotation in degrees (1 unit = 1 deg). X0 = handle at 6 o'clock (mug mounted handle down).
 ; Handle touches the tool at about X+115 / X-170, so limit rotation to keep clear (measured 2026-11-18)
-M208 X-155 Y0 Z-15 S1                   ; set axis minima (defaults - mug profile macros override X/Y)
+M208 X-155 Y0 Z-30 S1                   ; set axis minima (defaults - mug profile macros override X/Y)
 M208 X100 Y85 Z60 S0                    ; set axis maxima
 
 ; Allow movement without homing but enforce axis limits (keeps mug handle clear of tool)
@@ -48,9 +48,10 @@ M574 X1 Y1 Z1 S3                        ; set endstops controlled by motor stall
 
 ; Z-Probe
 M558 P5 I1 H5 F100 T1800                ; Voltera probe: switch type, 5mm dive height (allows for mug run-out)
-; Z=0 is the glaze NOZZLE touching the mug. The probe is shorter than the nozzle, so when it
-; triggers the nozzle would be 9.04mm into the surface (paper touch-off 2026-11-18)
-G31 P500 X0 Y0 Z-9.04
+; Probe trigger height. The probe macro maps with Z=0 at the probe trigger (RRF 2.04 G29 can't cope
+; with a large G31 offset) and then converts to nozzle terms with G92 - the nozzle is 10.19mm longer
+; than the probe. See macros/2 - Probe mug.
+G31 P500 X0 Y0 Z0
 M557 X-150:90 Y10:80 S30:17.5           ; default mesh grid (degrees x mm) - mug profile macros override
 
 ; Heaters
