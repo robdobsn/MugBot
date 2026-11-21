@@ -40,6 +40,8 @@ def main():
     ap.add_argument("--speed", type=float, default=5.0, help="drawing speed mm/s")
     ap.add_argument("--purge", type=float, default=6.0, help="uL purged while hovering in part A")
     ap.add_argument("--dot", type=float, default=1.0, help="uL for an isolated single-module dot")
+    ap.add_argument("--min-hrun", type=int, default=2,
+                    help="shortest horizontal run in modules; 1 draws everything as horizontal lines (fine for big modules)")
     ap.add_argument("--mirror", action="store_true", help="flip left/right")
     a = ap.parse_args()
 
@@ -68,7 +70,7 @@ def main():
                 c0 = c
                 while c < n and rows[r][c]:
                     c += 1
-                if c - c0 >= 2:
+                if c - c0 >= a.min_hrun:
                     h_runs.append((r, c0, c))
                     for cc in range(c0, c):
                         used[r][cc] = True
