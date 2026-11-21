@@ -58,6 +58,7 @@ function JobPanel({ session, status, send }: JobPanelProps) {
   const start = job?.start ?? parsed?.start ?? null
   const zDraw = job?.zDraw ?? 0
   const purge = job?.purgeAmount ?? 3
+  const gap = job?.touchGap ?? 0.3
 
   const st = status?.status ?? '?'
   const idle = st === 'I'
@@ -119,14 +120,15 @@ function JobPanel({ session, status, send }: JobPanelProps) {
                   {status && status.babystep !== 0 && <> – currently <strong>{status.babystep.toFixed(2)} mm</strong></>})
                 </li>
                 <li className="mb-2">
-                  Jog Z down with the Machine panel until the nozzle is at drawing height, then{' '}
+                  Jog Z down with the Machine panel until the nozzle <em>just touches</em> the mug, then{' '}
                   <button className="btn btn-sm btn-warning" disabled={!idle}
                     onClick={async () => {
-                      logEvent('drawing height set', { xyzBefore: status?.xyz, zDraw })
-                      await send(`G92 Z${zDraw}\nG91\nG1 Z${HOVER_Z} F600\nG90`, 'set drawing height')
+                      logEvent('drawing height set', { xyzBefore: status?.xyz, zDraw, gap })
+                      // Touching = drawing height minus the gap, so the job's Z draws `gap` above the surface
+                      await send(`G92 Z${(zDraw - gap).toFixed(3)}\nG91\nG1 Z${HOVER_Z} F600\nG90`, 'set drawing height')
                       setHeightSet(true)
                     }}>
-                    Set drawing height here
+                    Touching – draw {gap} mm above here
                   </button>{' '}
                   {heightSet ? <span className="badge bg-success">set</span> : <span className="text-muted">(then lifts {HOVER_Z} mm)</span>}
                 </li>
