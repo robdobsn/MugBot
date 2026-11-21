@@ -124,3 +124,33 @@ The built files will be in the `dist/` directory, ready to deploy to any static 
 - **CORS Errors**: Configure your Duet 2 to allow cross-origin requests, or use the download option and upload manually via Duet Web Control
 - **Visualization Issues**: Ensure WebGL is enabled in your browser
 - **Large Files**: Complex SVGs may take time to process; consider simplifying the design
+
+## Machine control and shared session (Claude ↔ page)
+
+`npm run dev` also serves:
+
+- `/duet/*`: forwards to the Duet's `rr_*` HTTP API. The Duet address is `session.duetHost` if set, otherwise the `DUET_HOST` env var, otherwise `http://192.168.86.231`. This is needed because RRF 2.x sends no CORS headers.
+- `/api/session`: a JSON session shared by the page and Claude (or any script). It is saved to `session.json`, which is gitignored.
+  - `GET`: read the session.
+  - `PATCH`: merge top-level keys into the session.
+  - `PUT`: replace the session.
+  - `POST /api/session/event`: append `{type, detail}`. The page logs every user action here.
+
+Session shape (`src/types/session.ts`):
+
+```json
+{
+  "duetHost": "http://192.168.86.231",
+  "message": "Note shown to the user",
+  "job": { "name": "...", "drawFile": "0:/gcodes/x.gcode", "zDraw": 0, "purgeAmount": 3, "notes": ["..."] }
+}
+```
+
+The **Print job** panel shows the job on an unwrapped-mug preview, with the handle zones shaded. It then walks the user through: move to start → jog to drawing height → set height → purge → **GO**. While a job runs it offers babystepping, pause, resume and cancel.
+
+Example, loading a job from a shell:
+
+```sh
+curl -X PATCH -H "Content-Type: application/json" localhost:5173/api/session \
+  -d '{"job":{"name":"Test","drawFile":"0:/gcodes/test.gcode"}}'
+```

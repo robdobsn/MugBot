@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { connect, getBedComp, getStatus, sendGCode, type DuetStatus } from '../utils/duet'
+import { useState } from 'react'
+import { getBedComp, type DuetStatus } from '../utils/duet'
+import { logEvent } from '../types/session'
 
 // Machine conventions (Duet/sys/config.g): X = mug rotation in degrees (X0 = handle down),
 // Y = mm from the mug base, Z = 0 when the glaze nozzle touches the mug (surface map active).
@@ -34,62 +35,41 @@ const STATUS_NAMES: Record<string, string> = {
   I: 'Idle', P: 'Printing', B: 'Busy', S: 'Paused', D: 'Pausing', R: 'Resuming', H: 'Halted', C: 'Config', F: 'Flashing',
 }
 
-function MachinePanel() {
-  const [status, setStatus] = useState<DuetStatus | null>(null)
-  const [error, setError] = useState<string | null>(null)
+interface MachinePanelProps {
+  status: DuetStatus | null
+  error: string | null
+  send: (gcode: string, label?: string) => Promise<void>
+}
+
+function MachinePanel({ status, error, send: sendRaw }: MachinePanelProps) {
   const [bedComp, setBedComp] = useState<number | null>(null)
   const [touches, setTouches] = useState<Touch[]>([])
   const [pointName, setPointName] = useState('Reference')
   const [custom, setCustom] = useState({ x: 0, y: 45 })
-  const connected = useRef(false)
 
-  // Poll the Duet once a second; this also keeps the HTTP session alive
-  useEffect(() => {
-    let stop = false
-    const poll = async () => {
-      try {
-        if (!connected.current) {
-          await connect()
-          connected.current = true
-        }
-        setStatus(await getStatus())
-        setError(null)
-      } catch (e) {
-        connected.current = false
-        setError(e instanceof Error ? e.message : String(e))
-      }
-      if (!stop) setTimeout(poll, 1000)
-    }
-    poll()
-    return () => { stop = true }
-  }, [])
-
-  const send = useCallback(async (gcode: string) => {
-    try {
-      await sendGCode(gcode)
-      // Refresh the height correction shown for the new position once the move has finished
-      setTimeout(async () => {
-        try { setBedComp(await getBedComp()) } catch { /* shown by the status poll */ }
-      }, 800)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
-  }, [])
+  const send = async (gcode: string, label?: string) => {
+    await sendRaw(gcode, label)
+    // Refresh the height correction shown for the new position once the move has finished
+    setTimeout(async () => {
+      try { setBedComp(await getBedComp()) } catch { /* shown by the status poll */ }
+    }, 800)
+  }
 
   const jog = (axis: string, dist: number) => {
     const feed = axis === 'Z' ? (Math.abs(dist) <= 0.1 ? 120 : 600) : 1800
-    send(`G91\nG1 ${axis}${dist} F${feed}\nG90`)
+    send(`G91\nG1 ${axis}${dist} F${feed}\nG90`, 'jog')
   }
 
   const goTo = (name: string, x: number, y: number) => {
     setPointName(name)
-    send(`G90\nG1 Z${SAFE_Z} F1200\nG1 X${x} Y${y} F3000`)
+    send(`G90\nG1 Z${SAFE_Z} F1200\nG1 X${x} Y${y} F3000`, `go to ${name}`)
   }
 
   const recordTouch = () => {
     if (!status) return
     const [x, y, z] = status.xyz
     setTouches((t) => [...t, { name: pointName, x, y, z }])
+    logEvent('touch recorded', { name: pointName, x, y, z })
   }
 
   const xyz = status?.xyz ?? [NaN, NaN, NaN]
@@ -196,16 +176,16 @@ function MachinePanel() {
         </div>
       )}
       <div className="d-flex flex-wrap gap-1 mb-3">
-        <button className="btn btn-sm btn-warning" onClick={() => send('G92 Z0')} disabled={busy}>
+        <button className="btn btn-sm btn-warning" onClick={() => send('G92 Z0', 'set Z0 (nozzle touching)')} disabled={busy}>
           Nozzle is touching here – set Z0
         </button>
       </div>
 
       <div className="d-flex flex-wrap gap-1">
-        <button className="btn btn-sm btn-outline-dark" onClick={() => send('G90\nG1 Z20 F1200\nG1 Y85 F1500')}>
+        <button className="btn btn-sm btn-outline-dark" onClick={() => send('G90\nG1 Z20 F1200\nG1 Y85 F1500', 'park')}>
           Lift &amp; park at top
         </button>
-        <button className="btn btn-sm btn-danger" onClick={() => send('M112')}
+        <button className="btn btn-sm btn-danger" onClick={() => send('M112', 'EMERGENCY STOP')}
           title="Emergency stop – the board resets and all positions are lost">
           Emergency stop
         </button>

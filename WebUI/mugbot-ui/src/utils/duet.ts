@@ -7,6 +7,8 @@ export interface DuetStatus {
   xyz: number[]
   extr: number[]
   message?: string
+  fractionPrinted: number // 0-1 while printing from SD
+  babystep: number // Z babystep offset in mm (M290)
 }
 
 async function get(path: string): Promise<Response> {
@@ -22,12 +24,14 @@ export async function connect(): Promise<void> {
 }
 
 export async function getStatus(): Promise<DuetStatus> {
-  const json = await (await get('/rr_status?type=1')).json()
+  const json = await (await get('/rr_status?type=3')).json()
   return {
     status: json.status,
     xyz: json.coords.xyz,
     extr: json.coords.extr,
     message: json.output?.message,
+    fractionPrinted: json.fractionPrinted ?? 0,
+    babystep: json.params?.babystep ?? 0,
   }
 }
 
@@ -47,6 +51,10 @@ export async function getBedComp(): Promise<number | null> {
   const reply = await getReply()
   const m = reply.match(/Bed comp (-?[\d.]+)/)
   return m ? parseFloat(m[1]) : null
+}
+
+export async function downloadFile(path: string): Promise<string> {
+  return (await get(`/rr_download?name=${encodeURIComponent(path)}`)).text()
 }
 
 // Upload a file to the SD card (RRF expects the raw file as the body)
