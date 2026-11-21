@@ -33,7 +33,7 @@ def main():
     ap.add_argument("--cx", type=float, default=0.0, help="centre X (deg)")
     ap.add_argument("--cy", type=float, default=40.0, help="centre Y (mm from base)")
     ap.add_argument("--z-draw", type=float, default=0.0)
-    ap.add_argument("--z-hop", type=float, default=0.4)
+    ap.add_argument("--z-hop", type=float, default=1.5, help="lift between lines (low hops drag drips into dots)")
     ap.add_argument("--flow", type=float, default=0.28, help="uL of glaze per mm of line")
     ap.add_argument("--kick", type=float, default=0.2, help="extra uL pushed as each line starts")
     ap.add_argument("--suck", type=float, default=0.2, help="uL pulled back as each line ends")

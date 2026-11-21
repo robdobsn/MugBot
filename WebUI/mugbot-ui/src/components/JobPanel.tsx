@@ -112,10 +112,11 @@ function JobPanel({ session, status, send }: JobPanelProps) {
               <ol className="small ps-3">
                 <li className="mb-2">
                   <button className="btn btn-sm btn-outline-primary" disabled={!idle || !start}
-                    onClick={() => start && send(`G90\nG1 Z${HOVER_Z} F1200\nG1 X${start.x} Y${start.y} F3000`, 'move to start')}>
+                    onClick={() => start && send(`G90\nG1 Z${HOVER_Z} F1200\nM290 R0 S0\nG1 X${start.x} Y${start.y} F3000`, 'move to start')}>
                     Move to start
                   </button>{' '}
-                  (Z{HOVER_Z} above the first line)
+                  (Z{HOVER_Z} above the first line; clears any babystep left from the last job
+                  {status && status.babystep !== 0 && <> – currently <strong>{status.babystep.toFixed(2)} mm</strong></>})
                 </li>
                 <li className="mb-2">
                   Jog Z down with the Machine panel until the nozzle is at drawing height, then{' '}
