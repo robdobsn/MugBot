@@ -4,6 +4,7 @@ import FileUploader from './components/FileUploader'
 import MugVisualization from './components/MugVisualization'
 import ParameterControls from './components/ParameterControls'
 import GCodeGenerator from './components/GCodeGenerator'
+import MachinePanel from './components/MachinePanel'
 import { type InfillParameters } from './types/infill'
 
 export interface MugParameters {
@@ -54,6 +55,15 @@ function App() {
         <div className="row">
           {/* Left Panel - Controls */}
           <div className="col-lg-4 mb-4">
+            <div className="card mb-3">
+              <div className="card-header">
+                <h5 className="mb-0">Machine</h5>
+              </div>
+              <div className="card-body">
+                <MachinePanel />
+              </div>
+            </div>
+
             <div className="card mb-3">
               <div className="card-header">
                 <h5 className="mb-0">1. Load Vector File</h5>
