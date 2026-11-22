@@ -181,6 +181,17 @@ function MachinePanel({ status, error, send: sendRaw }: MachinePanelProps) {
         </button>
       </div>
 
+      <h6>Mug rotation</h6>
+      <p className="small text-muted mb-2">
+        Turn the mug until the handle points straight down, then set X0. Only Y and Z stay as they are.
+        If the mug has slipped on its mount since the surface scan, scan it again.
+      </p>
+      <div className="d-flex flex-wrap gap-1 mb-3">
+        <button className="btn btn-sm btn-warning" onClick={() => send('G92 X0', 'set X0 (handle down)')} disabled={busy}>
+          Handle is pointing down – set X0
+        </button>
+      </div>
+
       <div className="d-flex flex-wrap gap-1">
         <button className="btn btn-sm btn-outline-dark" onClick={() => send('G90\nG1 Z20 F1200\nG1 Y85 F1500', 'park')}>
           Lift &amp; park at top
