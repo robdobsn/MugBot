@@ -29,8 +29,9 @@ class MugMap:
     """Maps code coordinates (q mm across from the left edge, p mm down from the top edge)
     to machine X (degrees) and Y (mm)."""
 
-    def __init__(self, size, diameter, cx, cy, view_distance=0.0, mirror=False):
+    def __init__(self, size, diameter, cx, cy, view_distance=0.0, mirror=False, height=None):
         self.size, self.cx, self.cy = size, cx, cy
+        self.height = height or size  # for pictures that aren't square
         self.r = diameter / 2
         self.d = view_distance
         self.mirror = mirror
@@ -56,7 +57,7 @@ class MugMap:
     def xy(self, q, p):
         th = self.theta(q)
         k = (self.d + self.r * (1 - math.cos(th))) / self.d if self.d else 1.0
-        return self.cx + math.degrees(th), self.cy + (self.size / 2 - p) * k
+        return self.cx + math.degrees(th), self.cy + (self.height / 2 - p) * k
 
     def stretch(self, q):  # physical mm on the mug per mm of code, across
         h = 0.01
@@ -132,6 +133,40 @@ def plan_strokes(rows, module, lines, bead, shrink, min_hrun, mug):
     return strokes, dot_pts
 
 
+def draw_gcode(paths, diameter, z_draw, z_hop, flow, kick, suck, speed):
+    """G-code for glaze paths given as lists of machine (X deg, Y mm) points: travel to the start,
+    plunge pushing `kick`, draw, lift pulling back `suck`. `flow` is uL per mm, or a list with one
+    value per path. Returns (lines, mm of glaze line)."""
+    mm_per_deg = math.pi * diameter / 360.0
+    f_draw = speed * 60  # mm/min on the mug
+    flows = flow if isinstance(flow, list) else [flow] * len(paths)
+    out, total = [], 0.0
+    for pts, fl in zip(paths, flows):
+        out.append(f"G1 X{pts[0][0]:.3f} Y{pts[0][1]:.3f} F3000")
+        out.append(f"G1 Z{z_draw:.2f} E{kick:.3f} F1200")
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            # RRF feed rate is in machine units (degrees and mm mixed), so scale to keep the mug speed
+            phys = math.hypot((x1 - x0) * mm_per_deg, y1 - y0)
+            if phys < 1e-6:
+                continue
+            f = f_draw * math.hypot(x1 - x0, y1 - y0) / phys
+            out.append(f"G1 X{x1:.3f} Y{y1:.3f} E{phys * fl:.3f} F{f:.0f}")
+            total += phys
+        out.append(f"G1 Z{z_hop:.2f} E{-suck:.3f} F1200")
+    return out, total
+
+
+def write_job(out_dir, name, head, draw_lines, start, purge):
+    """Write <name>-A-purge.gcode (hover over the start and purge) and <name>-B-draw.gcode."""
+    part_a = head + ["G90", "M83", "G1 Z5 F1200", f"G1 X{start[0]:.3f} Y{start[1]:.3f} F3000", f"G1 E{purge:.2f} F300"]
+    # Finish with the nozzle lifted and moved to the rim end so the work can be inspected/photographed
+    part_b = head + ["G90", "M83"] + draw_lines + ["G1 Z20 F1200", "G1 Y85 F1500"]
+    os.makedirs(out_dir, exist_ok=True)
+    for suffix, lines in (("A-purge", part_a), ("B-draw", part_b)):
+        with open(os.path.join(out_dir, f"{name}-{suffix}.gcode"), "w", newline="\n") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("text")
@@ -177,20 +212,12 @@ def main():
         f = f_draw * mach / phys if phys else f_draw
         return f"G1 X{x1:.3f} Y{y1:.3f} E{e:.3f} F{f:.0f}", phys
 
-    out = []
-    total_len = 0.0
+    # Split each stroke into ~1mm pieces so pre-distorted rows follow their curve
+    paths = []
     for q0, p0, q1, p1 in strokes:
-        # Split each stroke into ~1mm pieces so pre-distorted rows follow their curve
         steps = max(1, math.ceil(math.hypot(q1 - q0, p1 - p0)))
-        pts = [mug.xy(q0 + (q1 - q0) * i / steps, p0 + (p1 - p0) * i / steps) for i in range(steps + 1)]
-        out.append(f"G1 X{pts[0][0]:.3f} Y{pts[0][1]:.3f} F3000")
-        out.append(f"G1 Z{a.z_draw:.2f} E{a.kick:.3f} F1200")
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-            phys = math.hypot((x1 - x0) * mm_per_deg, y1 - y0)
-            line, _ = move(x0, y0, x1, y1, phys * a.flow)
-            out.append(line)
-            total_len += phys
-        out.append(f"G1 Z{a.z_hop:.2f} E{-a.suck:.3f} F1200")
+        paths.append([mug.xy(q0 + (q1 - q0) * i / steps, p0 + (p1 - p0) * i / steps) for i in range(steps + 1)])
+    out, total_len = draw_gcode(paths, a.diameter, a.z_draw, a.z_hop, a.flow, a.kick, a.suck, a.speed)
     for q, p in dot_pts:
         # Dot: plunge, push a fixed dose while making a short move inside the module
         h = a.module / 4
@@ -207,17 +234,7 @@ def main():
             f"; centre X{a.cx} Y{a.cy}, mug {a.diameter}mm, shrink {a.shrink}mm, {len(strokes)} lines + {len(dot_pts)} dots, "
             f"{total_len:.0f}mm of line,",
             f"; {total_len * a.flow + len(dot_pts) * a.dot:.1f}uL of glaze"]
-    x_start, y_start = mug.xy(strokes[0][0], strokes[0][1])
-    part_a = head + ["G90", "M83", "G1 Z5 F1200",
-                     f"G1 X{x_start:.3f} Y{y_start:.3f} F3000",
-                     f"G1 E{a.purge:.2f} F300"]
-    # Finish with the nozzle lifted and moved to the rim end so the work can be inspected/photographed
-    part_b = head + ["G90", "M83"] + out + ["G1 Z20 F1200", "G1 Y85 F1500"]
-
-    os.makedirs(a.out_dir, exist_ok=True)
-    for suffix, lines in (("A-purge", part_a), ("B-draw", part_b)):
-        with open(os.path.join(a.out_dir, f"{a.name}-{suffix}.gcode"), "w", newline="\n") as f:
-            f.write("\n".join(lines) + "\n")
+    write_job(a.out_dir, a.name, head, out, mug.xy(strokes[0][0], strokes[0][1]), a.purge)
     print("\n".join(head))
     print(f"X {min(xs):.1f}..{max(xs):.1f} deg, Y {min(ys):.1f}..{max(ys):.1f} mm")
 

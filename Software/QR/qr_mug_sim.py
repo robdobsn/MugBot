@@ -20,9 +20,10 @@ import zxingcpp
 PX = 10  # texture pixels per mm
 
 
-def read_strokes(path):
-    """Glaze lines as lists of (X deg, Y mm) points, from moves that extrude at the drawing height."""
-    strokes, cur = [], None
+def read_strokes(path, mm_per_deg):
+    """Glaze lines as lists of (X deg, Y mm) points, from moves that extrude at the drawing height,
+    and each line's flow in uL per mm."""
+    strokes, flows, cur = [], [], None
     x = y = z = 0.0
     for raw in open(path):
         line = raw.split(";")[0].strip()
@@ -34,11 +35,14 @@ def read_strokes(path):
             if cur is None:
                 cur = [(x, y)]
                 strokes.append(cur)
+                flows.append([0.0, 0.0])
             cur.append((nx, ny))
+            flows[-1][0] += v["E"]
+            flows[-1][1] += math.hypot((nx - x) * mm_per_deg, ny - y)
         else:
             cur = None
         x, y, z = nx, ny, nz
-    return strokes
+    return strokes, [e / n if n else 0 for e, n in flows]
 
 
 def main():
@@ -47,13 +51,15 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--diameter", type=float, default=82.0)
     ap.add_argument("--width", type=float, default=1.8, help="glaze line width after spreading, mm")
+    ap.add_argument("--width-per-flow", type=float, default=0.0,
+                    help="if set, draw each line this many mm wide per uL/mm of its flow instead of --width")
     ap.add_argument("--dist", type=float, nargs="+", default=[200.0], help="camera distance from the mug surface, mm")
     ap.add_argument("--fov", type=float, default=30.0, help="rendered field of view, degrees")
     a = ap.parse_args()
 
     r = a.diameter / 2
     mm_per_deg = math.pi * a.diameter / 360
-    strokes = read_strokes(a.gcode)
+    strokes, flows = read_strokes(a.gcode, mm_per_deg)
     xs = [p[0] for s in strokes for p in s]
     ys = [p[1] for s in strokes for p in s]
     x_mid, y_mid = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
@@ -63,10 +69,11 @@ def main():
     half_h = (max(ys) - min(ys)) / 2 + 20
     tw, th = int(2 * half_w * PX), int(2 * half_h * PX)
     tex = np.full((th, tw), 255, np.uint8)
-    for s in strokes:
+    for s, fl in zip(strokes, flows):
+        lw = fl * a.width_per_flow if a.width_per_flow else a.width
         pts = np.array([[(px - x_mid) * mm_per_deg * PX + tw / 2, (y_mid - py) * PX + th / 2] for px, py in s])
         cv2.polylines(tex, [np.round(pts * 16).astype(np.int32)], False, 0,
-                      thickness=max(1, int(a.width * PX)), lineType=cv2.LINE_AA, shift=4)
+                      thickness=max(1, int(lw * PX)), lineType=cv2.LINE_AA, shift=4)
 
     name = os.path.basename(a.gcode).replace("-B-draw.gcode", "")
     os.makedirs(a.out_dir, exist_ok=True)
