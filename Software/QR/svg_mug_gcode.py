@@ -85,13 +85,14 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--name", default="sketch")
     ap.add_argument("--height", type=float, default=70.0, help="drawing height on the mug, mm")
-    ap.add_argument("--spacing", type=float, default=1.7, help="closest two glaze lines may be, centre to centre, mm")
+    ap.add_argument("--spacing", type=float, default=2.0, help="closest two glaze lines may be, centre to centre, mm")
     ap.add_argument("--min-length", type=float, default=1.5, help="drop strokes (or pieces) shorter than this, mm")
     ap.add_argument("--diameter", type=float, default=82.0)
     ap.add_argument("--cx", type=float, default=45.0, help="centre X (deg)")
     ap.add_argument("--cy", type=float, default=50.0, help="centre Y (mm from base)")
     ap.add_argument("--view-distance", type=float, default=0.0)
-    ap.add_argument("--flow", type=float, default=0.24, help="uL per mm (about 1.1 mm lines)")
+    ap.add_argument("--flow", type=float, default=0.32,
+                    help="uL per mm: about 1.2 mm lines; below 0.28 the glaze is too thin to be opaque")
     ap.add_argument("--z-draw", type=float, default=0.0)
     ap.add_argument("--z-hop", type=float, default=1.5)
     ap.add_argument("--kick", type=float, default=0.15)
@@ -138,7 +139,7 @@ def main():
 
     with open(f"{a.out_dir}/{a.name}-thinned.svg", "w", newline="\n") as f:
         f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.2f}mm" height="{a.height:.2f}mm" '
-                f'viewBox="0 0 {w:.2f} {a.height:.2f}">\n<g fill="none" stroke="#000" stroke-width="1.1" '
+                f'viewBox="0 0 {w:.2f} {a.height:.2f}">\n<g fill="none" stroke="#000" stroke-width="1.2" '
                 f'stroke-linecap="round" stroke-linejoin="round">\n')
         for p in order:
             f.write('<path d="M' + "L".join(f"{x:.2f} {y:.2f}" for x, y in p) + '"/>\n')

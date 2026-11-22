@@ -62,9 +62,10 @@ def main():
     ap.add_argument("--cy", type=float, default=50.0, help="centre Y (mm from base)")
     ap.add_argument("--view-distance", type=float, default=0.0, help="pre-distort for a viewer this far away (mm)")
     ap.add_argument("--bead", type=float, default=0.8, help="nominal bead width, mm")
-    ap.add_argument("--width-per-flow", type=float, default=4.5,
-                    help="glaze line width (mm) per uL/mm of flow; 0.40 uL/mm gave about 1.8 mm")
-    ap.add_argument("--min-flow", type=float, default=0.22, help="thinnest line that still flows, uL/mm")
+    ap.add_argument("--width-per-flow", type=float, default=3.7,
+                    help="glaze line width (mm) per uL/mm of flow (Joe face test: 0.30-0.37 gave 1.0-1.3 mm)")
+    ap.add_argument("--min-flow", type=float, default=0.30,
+                    help="thinnest opaque line, uL/mm (0.22 came out grey and see-through)")
     ap.add_argument("--max-flow", type=float, default=0.45, help="thickest single line, uL/mm")
     ap.add_argument("--fill-width", type=float, default=2.6, help="features wider than this (mm) are filled")
     ap.add_argument("--fill-flow", type=float, default=0.30, help="flow for filled areas, uL/mm")
