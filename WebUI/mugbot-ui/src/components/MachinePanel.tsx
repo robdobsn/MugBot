@@ -15,9 +15,9 @@ const CHECK_POINTS = [
   { name: 'Joe centre', x: 45, y: 45 },
   { name: 'Joe low', x: 45, y: 12 },
   { name: 'Joe high', x: 45, y: 78 },
-  { name: 'Dad centre', x: -100, y: 45 },
-  { name: 'Dad low', x: -100, y: 12 },
-  { name: 'Dad high', x: -100, y: 78 },
+  { name: 'Side 2 centre', x: -100, y: 45 },
+  { name: 'Side 2 low', x: -100, y: 12 },
+  { name: 'Side 2 high', x: -100, y: 78 },
 ]
 
 const Z_STEPS = [0.01, 0.05, 0.1, 0.5, 1, 5]

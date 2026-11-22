@@ -9,6 +9,7 @@ export interface DuetStatus {
   message?: string
   fractionPrinted: number // 0-1 while printing from SD
   babystep: number // Z babystep offset in mm (M290)
+  probeValue: number // Z probe reading: 0 = not triggered, 1000 = triggered (P5 digital probe)
 }
 
 async function get(path: string): Promise<Response> {
@@ -32,6 +33,7 @@ export async function getStatus(): Promise<DuetStatus> {
     message: json.output?.message,
     fractionPrinted: json.fractionPrinted ?? 0,
     babystep: json.params?.babystep ?? 0,
+    probeValue: json.sensors?.probeValue ?? -1,
   }
 }
 

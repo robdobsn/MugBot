@@ -8,6 +8,7 @@ import MugVisualization from './components/MugVisualization'
 import ParameterControls from './components/ParameterControls'
 import GCodeGenerator from './components/GCodeGenerator'
 import MachinePanel from './components/MachinePanel'
+import ProbePanel from './components/ProbePanel'
 import { type InfillParameters } from './types/infill'
 
 export interface MugParameters {
@@ -78,6 +79,15 @@ function App() {
               </div>
               <div className="card-body">
                 <MachinePanel status={duet.status} error={duet.error} send={duet.send} />
+              </div>
+            </div>
+
+            <div className="card mb-3">
+              <div className="card-header">
+                <h5 className="mb-0">Probe &amp; surface scan</h5>
+              </div>
+              <div className="card-body">
+                <ProbePanel status={duet.status} send={duet.send} />
               </div>
             </div>
 
