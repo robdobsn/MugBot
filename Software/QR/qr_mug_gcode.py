@@ -10,6 +10,12 @@ Writes two files so the user can check glaze is flowing before drawing:
   <name>-A-purge.gcode  hover over the first line and purge
   <name>-B-draw.gcode   draw the code
 
+--view-distance pre-distorts the code so that a camera that distance from the mug surface, square on
+to the code centre, sees a flat square code: modules get wider towards the sides (where the mug turns
+away) and taller (where they are further from the camera). --module is then the apparent module size.
+
+--shrink draws every dark area that much smaller on each edge to allow for glaze spreading.
+
 Usage: python qr_mug_gcode.py "HAPPY XMAS JOE XXX" out_dir [--module 1.6] [--diameter 80] ...
 """
 import argparse
@@ -19,48 +25,55 @@ import os
 import segno
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("text")
-    ap.add_argument("out_dir")
-    ap.add_argument("--name", default="qr")
-    ap.add_argument("--version", type=int, default=1)
-    ap.add_argument("--error", default="M")
-    ap.add_argument("--module", type=float, default=1.6, help="module size mm")
-    ap.add_argument("--lines", type=int, default=2, help="glaze lines per module row")
-    ap.add_argument("--bead", type=float, default=0.8, help="bead width mm (ends of runs are pulled in by half this)")
-    ap.add_argument("--diameter", type=float, default=80.0, help="mug diameter mm")
-    ap.add_argument("--cx", type=float, default=0.0, help="centre X (deg)")
-    ap.add_argument("--cy", type=float, default=40.0, help="centre Y (mm from base)")
-    ap.add_argument("--z-draw", type=float, default=0.0)
-    ap.add_argument("--z-hop", type=float, default=1.5, help="lift between lines (low hops drag drips into dots)")
-    ap.add_argument("--flow", type=float, default=0.28, help="uL of glaze per mm of line")
-    ap.add_argument("--kick", type=float, default=0.2, help="extra uL pushed as each line starts")
-    ap.add_argument("--suck", type=float, default=0.2, help="uL pulled back as each line ends")
-    ap.add_argument("--speed", type=float, default=5.0, help="drawing speed mm/s")
-    ap.add_argument("--purge", type=float, default=6.0, help="uL purged while hovering in part A")
-    ap.add_argument("--dot", type=float, default=1.0, help="uL for an isolated single-module dot")
-    ap.add_argument("--min-hrun", type=int, default=2,
-                    help="shortest horizontal run in modules; 1 draws everything as horizontal lines (fine for big modules)")
-    ap.add_argument("--mirror", action="store_true", help="flip left/right")
-    a = ap.parse_args()
+class MugMap:
+    """Maps code coordinates (q mm across from the left edge, p mm down from the top edge)
+    to machine X (degrees) and Y (mm)."""
 
-    qr = segno.make(a.text, version=a.version, error=a.error, boost_error=False)
-    rows = [list(r) for r in qr.matrix]
+    def __init__(self, size, diameter, cx, cy, view_distance=0.0, mirror=False):
+        self.size, self.cx, self.cy = size, cx, cy
+        self.r = diameter / 2
+        self.d = view_distance
+        self.mirror = mirror
+        if self.d:
+            tangent = math.acos(self.r / (self.d + self.r))
+            if self._u(tangent) <= size / 2:
+                raise SystemExit(f"Code too big to pre-distort: at {self.d}mm the widest a code on this mug "
+                                 f"can look is {2 * self._u(tangent):.1f}mm")
+
+    def _u(self, th):  # apparent offset from the centre of a surface point th radians round from the centre
+        return self.r * math.sin(th) * self.d / (self.d + self.r * (1 - math.cos(th)))
+
+    def theta(self, q):  # radians round the mug from the code centre
+        u = (self.size - q if self.mirror else q) - self.size / 2
+        if not self.d:
+            return u / self.r
+        lo, hi = 0.0, math.pi / 2
+        for _ in range(50):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if self._u(mid) < abs(u) else (lo, mid)
+        return math.copysign(lo, u)
+
+    def xy(self, q, p):
+        th = self.theta(q)
+        k = (self.d + self.r * (1 - math.cos(th))) / self.d if self.d else 1.0
+        return self.cx + math.degrees(th), self.cy + (self.size / 2 - p) * k
+
+    def stretch(self, q):  # physical mm on the mug per mm of code, across
+        h = 0.01
+        return abs(self.theta(q + h) - self.theta(q - h)) * self.r / (2 * h)
+
+
+def qr_matrix(text, version, error):
+    qr = segno.make(text, version=version, error=error, boost_error=False)
+    return qr, [list(r) for r in qr.matrix]
+
+
+def plan_strokes(rows, module, lines, bead, shrink, min_hrun, mug):
+    """Glaze strokes in code mm as (x0, y0, x1, y1): horizontal passes serpentine, then vertical runs,
+    plus single-module dots. Run ends are pulled in by half a bead plus the shrink, in mug mm."""
     n = len(rows)
-    deg_per_mm = 360.0 / (math.pi * a.diameter)
-    size = n * a.module
-
-    def gx(mm):  # mm from the left edge of the code -> X degrees
-        if a.mirror:
-            mm = size - mm
-        return a.cx + (mm - size / 2) * deg_per_mm
-
-    def gy(mm):  # mm down from the top edge of the code -> Y
-        return a.cy + size / 2 - mm
-
-    # Split the dark modules into horizontal runs (2+ modules), then vertical runs (2+ modules)
-    # from what is left, then single-module dots. Short dashes bead up badly, so avoid them.
+    # Split the dark modules into horizontal runs, then vertical runs (2+ modules) from what is left,
+    # then single-module dots. Short dashes bead up badly, so avoid them.
     used = [[False] * n for _ in range(n)]
     h_runs, v_runs, dots = [], [], []
     for r in range(n):
@@ -70,7 +83,7 @@ def main():
                 c0 = c
                 while c < n and rows[r][c]:
                     c += 1
-                if c - c0 >= a.min_hrun:
+                if c - c0 >= min_hrun:
                     h_runs.append((r, c0, c))
                     for cc in range(c0, c):
                         used[r][cc] = True
@@ -90,52 +103,113 @@ def main():
             else:
                 r += 1
 
-    # Glaze strokes as (x0, y0, x1, y1) in code-mm (x from left, y down from top);
-    # each run gets a.lines parallel passes, ordered serpentine
-    pitch = a.module / a.lines
+    inset = bead / 2 + shrink
+
+    def pull_in(q, sign):  # move a run end inwards by `inset` mm measured on the mug
+        return q + sign * inset / mug.stretch(q)
+
+    # Pass positions across a module, from the first to the last, inside the shrunk band
+    if lines == 1:
+        offsets = [module / 2]
+    else:
+        lo, hi = inset, module - inset
+        offsets = [lo + (hi - lo) * k / (lines - 1) for k in range(lines)]
+
     strokes = []
     for r in range(n):
-        for k in range(a.lines):
-            y = r * a.module + (k + 0.5) * pitch
-            segs = [(c0 * a.module + a.bead / 2, c1 * a.module - a.bead / 2) for rr, c0, c1 in h_runs if rr == r]
-            if (r * a.lines + k) % 2:
+        for k, off in enumerate(offsets):
+            y = r * module + off
+            segs = [(pull_in(c0 * module, 1), pull_in(c1 * module, -1)) for rr, c0, c1 in h_runs if rr == r]
+            if (r * lines + k) % 2:
                 segs = [(e, s) for s, e in reversed(segs)]
             strokes.extend((s, y, e, y) for s, e in segs)
-    for i, (c, r0, r1) in enumerate(v_runs):
-        for k in range(a.lines):
-            x = c * a.module + (k + 0.5) * pitch
-            s, e = r0 * a.module + a.bead / 2, r1 * a.module - a.bead / 2
+    for c, r0, r1 in v_runs:
+        for k, off in enumerate(offsets):
+            x = c * module + off
+            s, e = r0 * module + inset, r1 * module - inset
             strokes.append((x, s, x, e) if k % 2 == 0 else (x, e, x, s))
-    dot_pts = [((c + 0.5) * a.module, (r + 0.5) * a.module) for r, c in sorted(dots)]
+    dot_pts = [((c + 0.5) * module, (r + 0.5) * module) for r, c in sorted(dots)]
+    return strokes, dot_pts
 
-    f_draw = a.speed * 60
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("text")
+    ap.add_argument("out_dir")
+    ap.add_argument("--name", default="qr")
+    ap.add_argument("--version", type=int, default=1)
+    ap.add_argument("--error", default="M")
+    ap.add_argument("--module", type=float, default=1.6, help="module size mm (apparent size with --view-distance)")
+    ap.add_argument("--lines", type=int, default=2, help="glaze lines per module row")
+    ap.add_argument("--bead", type=float, default=0.8, help="bead width mm (ends of runs are pulled in by half this)")
+    ap.add_argument("--shrink", type=float, default=0.0, help="draw dark areas this much smaller on each edge (mm)")
+    ap.add_argument("--view-distance", type=float, default=0.0,
+                    help="pre-distort for a camera this far (mm) from the mug surface; 0 = plain wrap")
+    ap.add_argument("--diameter", type=float, default=80.0, help="mug diameter mm")
+    ap.add_argument("--cx", type=float, default=0.0, help="centre X (deg)")
+    ap.add_argument("--cy", type=float, default=40.0, help="centre Y (mm from base)")
+    ap.add_argument("--z-draw", type=float, default=0.0)
+    ap.add_argument("--z-hop", type=float, default=1.5, help="lift between lines (low hops drag drips into dots)")
+    ap.add_argument("--flow", type=float, default=0.28, help="uL of glaze per mm of line")
+    ap.add_argument("--kick", type=float, default=0.2, help="extra uL pushed as each line starts")
+    ap.add_argument("--suck", type=float, default=0.2, help="uL pulled back as each line ends")
+    ap.add_argument("--speed", type=float, default=5.0, help="drawing speed mm/s")
+    ap.add_argument("--purge", type=float, default=6.0, help="uL purged while hovering in part A")
+    ap.add_argument("--dot", type=float, default=1.0, help="uL for an isolated single-module dot")
+    ap.add_argument("--min-hrun", type=int, default=2,
+                    help="shortest horizontal run in modules; 1 draws everything as horizontal lines (fine for big modules)")
+    ap.add_argument("--mirror", action="store_true", help="flip left/right")
+    a = ap.parse_args()
+
+    qr, rows = qr_matrix(a.text, a.version, a.error)
+    n = len(rows)
+    size = n * a.module
+    mug = MugMap(size, a.diameter, a.cx, a.cy, a.view_distance, a.mirror)
+    mm_per_deg = math.pi * a.diameter / 360.0
+    strokes, dot_pts = plan_strokes(rows, a.module, a.lines, a.bead, a.shrink, a.min_hrun, mug)
+
+    f_draw = a.speed * 60  # mm/min on the mug
+
+    def move(x0, y0, x1, y1, e):
+        # RRF feed rate is in machine units (degrees and mm mixed), so scale to keep the mug speed
+        mach = math.hypot(x1 - x0, y1 - y0)
+        phys = math.hypot((x1 - x0) * mm_per_deg, y1 - y0)
+        f = f_draw * mach / phys if phys else f_draw
+        return f"G1 X{x1:.3f} Y{y1:.3f} E{e:.3f} F{f:.0f}", phys
+
     out = []
     total_len = 0.0
-    for x0, y0, x1, y1 in strokes:
-        length = math.hypot(x1 - x0, y1 - y0)
-        total_len += length
-        out.append(f"G1 X{gx(x0):.3f} Y{gy(y0):.3f} F3000")
+    for q0, p0, q1, p1 in strokes:
+        # Split each stroke into ~1mm pieces so pre-distorted rows follow their curve
+        steps = max(1, math.ceil(math.hypot(q1 - q0, p1 - p0)))
+        pts = [mug.xy(q0 + (q1 - q0) * i / steps, p0 + (p1 - p0) * i / steps) for i in range(steps + 1)]
+        out.append(f"G1 X{pts[0][0]:.3f} Y{pts[0][1]:.3f} F3000")
         out.append(f"G1 Z{a.z_draw:.2f} E{a.kick:.3f} F1200")
-        if y0 == y1:  # along X: feed rate is in X units (deg) per minute
-            out.append(f"G1 X{gx(x1):.3f} E{length * a.flow:.3f} F{f_draw * deg_per_mm:.0f}")
-        else:
-            out.append(f"G1 Y{gy(y1):.3f} E{length * a.flow:.3f} F{f_draw:.0f}")
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            phys = math.hypot((x1 - x0) * mm_per_deg, y1 - y0)
+            line, _ = move(x0, y0, x1, y1, phys * a.flow)
+            out.append(line)
+            total_len += phys
         out.append(f"G1 Z{a.z_hop:.2f} E{-a.suck:.3f} F1200")
-    for x, y in dot_pts:
-        # Dot: plunge, push a fixed dose while making a tiny circle-ish move inside the module
-        q = a.module / 4
-        out.append(f"G1 X{gx(x - q):.3f} Y{gy(y):.3f} F3000")
+    for q, p in dot_pts:
+        # Dot: plunge, push a fixed dose while making a short move inside the module
+        h = a.module / 4
+        (x0, y0), (x1, y1) = mug.xy(q - h, p), mug.xy(q + h, p)
+        out.append(f"G1 X{x0:.3f} Y{y0:.3f} F3000")
         out.append(f"G1 Z{a.z_draw:.2f} E{a.kick:.3f} F1200")
-        out.append(f"G1 X{gx(x + q):.3f} E{a.dot:.3f} F{f_draw * deg_per_mm / 2:.0f}")
+        out.append(move(x0, y0, x1, y1, a.dot)[0])
         out.append(f"G1 Z{a.z_hop:.2f} E{-a.suck:.3f} F1200")
-    runs = strokes
 
-    s0, y0 = strokes[0][0], strokes[0][1]
-    head = [f"; QR '{a.text}' v{qr.version}-{qr.error} {n}x{n}, module {a.module}mm, {size:.1f}mm square,",
-            f"; centre X{a.cx} Y{a.cy}, mug {a.diameter}mm, {len(runs)} lines + {len(dot_pts)} dots, {total_len:.0f}mm of line,",
-            f"; {total_len * a.flow + len(dot_pts) * a.dot + (len(runs) + len(dot_pts)) * (a.kick - a.suck):.1f}uL of glaze"]
+    xs = [mug.xy(0, 0)[0], mug.xy(size, 0)[0]]
+    ys = [mug.xy(q, p)[1] for q in (0, size / 2, size) for p in (0, size)]
+    view = f", pre-distorted for a camera {a.view_distance:.0f}mm away" if a.view_distance else ""
+    head = [f"; QR '{a.text}' v{qr.version}-{qr.error} {n}x{n}, module {a.module}mm, {size:.1f}mm square{view},",
+            f"; centre X{a.cx} Y{a.cy}, mug {a.diameter}mm, shrink {a.shrink}mm, {len(strokes)} lines + {len(dot_pts)} dots, "
+            f"{total_len:.0f}mm of line,",
+            f"; {total_len * a.flow + len(dot_pts) * a.dot:.1f}uL of glaze"]
+    x_start, y_start = mug.xy(strokes[0][0], strokes[0][1])
     part_a = head + ["G90", "M83", "G1 Z5 F1200",
-                     f"G1 X{gx(s0):.3f} Y{gy(y0):.3f} F3000",
+                     f"G1 X{x_start:.3f} Y{y_start:.3f} F3000",
                      f"G1 E{a.purge:.2f} F300"]
     # Finish with the nozzle lifted and moved to the rim end so the work can be inspected/photographed
     part_b = head + ["G90", "M83"] + out + ["G1 Z20 F1200", "G1 Y85 F1500"]
@@ -145,7 +219,7 @@ def main():
         with open(os.path.join(a.out_dir, f"{a.name}-{suffix}.gcode"), "w", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
     print("\n".join(head))
-    print(f"X {gx(0):.1f}..{gx(size):.1f} deg, Y {gy(size):.1f}..{gy(0):.1f} mm")
+    print(f"X {min(xs):.1f}..{max(xs):.1f} deg, Y {min(ys):.1f}..{max(ys):.1f} mm")
 
 
 if __name__ == "__main__":
