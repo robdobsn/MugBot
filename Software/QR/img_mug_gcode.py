@@ -64,8 +64,8 @@ def main():
     ap.add_argument("--bead", type=float, default=0.8, help="nominal bead width, mm")
     ap.add_argument("--width-per-flow", type=float, default=3.7,
                     help="glaze line width (mm) per uL/mm of flow (Joe face test: 0.30-0.37 gave 1.0-1.3 mm)")
-    ap.add_argument("--min-flow", type=float, default=0.30,
-                    help="thinnest opaque line, uL/mm (0.22 came out grey and see-through)")
+    ap.add_argument("--min-flow", type=float, default=0.22,
+                    help="thinnest line, uL/mm (0.22 gave about 0.7 mm; dried glaze looks grey but fires black)")
     ap.add_argument("--max-flow", type=float, default=0.45, help="thickest single line, uL/mm")
     ap.add_argument("--fill-width", type=float, default=2.6, help="features wider than this (mm) are filled")
     ap.add_argument("--fill-flow", type=float, default=0.30, help="flow for filled areas, uL/mm")

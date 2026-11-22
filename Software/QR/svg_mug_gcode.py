@@ -92,7 +92,7 @@ def main():
     ap.add_argument("--cy", type=float, default=50.0, help="centre Y (mm from base)")
     ap.add_argument("--view-distance", type=float, default=0.0)
     ap.add_argument("--flow", type=float, default=0.32,
-                    help="uL per mm: about 1.2 mm lines; below 0.28 the glaze is too thin to be opaque")
+                    help="uL per mm: about 1.2 mm lines (3.7 mm of width per uL/mm)")
     ap.add_argument("--z-draw", type=float, default=0.0)
     ap.add_argument("--z-hop", type=float, default=1.5)
     ap.add_argument("--kick", type=float, default=0.15)
