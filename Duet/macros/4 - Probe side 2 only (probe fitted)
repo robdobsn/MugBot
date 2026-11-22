@@ -1,0 +1,27 @@
+; Measure side 2 only (X -150 to -30) with the Voltera probe fitted, keeping clear of side 1
+; (X -4 to 94) so artwork already glazed there is not touched. Reference touch at X-100 Y45.
+; Based on macro 2.
+; Needs: mug profile macro run, macro 1 run, probe fitted.
+; Afterwards Z=0 is the glaze nozzle touching the mug and the surface map is active.
+;
+; RRF 2.04's G29 starts each probe from an absolute Z of the dive height and only probes a limited
+; distance down, so the map has to be made with the probe's own trigger point as Z=0 (G31 Z0).
+; The coordinates are then converted to nozzle terms at the reference point.
+; The nozzle is 10.19mm longer than the probe (paper touch-off 9.04 plus glaze tests 2026-11-18/19).
+M561                            ; clear any old surface map
+M557 X-150:-30 Y10:80 S30:17.5  ; side 2 grid: 5 x 5 points, 18mm+ clear of side 1
+G31 P500 X0 Y0 Z0               ; probe frame: Z=0 where the probe triggers
+G91
+G1 Z5 F600                      ; lift a little before moving
+G90
+G1 X-100 Y45 F1800                 ; reference point: middle of side 2
+G30                             ; touch the mug: Z=0 at the reference point
+G1 Z5 F600
+G29                             ; map the surface, save heightmap.csv, enable compensation
+G1 Z5 F600
+G1 X-100 Y45 F1800                 ; back to the reference point (map correction ~0 here)
+M400
+G92 Z-5.19                      ; probe 5mm above surface = nozzle 5.19mm into it: now Z=0 is nozzle on surface
+G1 Z20 F1200                    ; lift clear - REQUIRED before swapping in the longer nozzle
+G1 Y85 F1500                    ; park at the rim end
+M117 "Mug mapped. Swap probe for extruder."

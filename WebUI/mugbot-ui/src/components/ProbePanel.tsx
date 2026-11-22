@@ -7,6 +7,7 @@ import { logEvent } from '../types/session'
 // "open" again. Only then does the scan button work.
 
 const SCAN_MACRO = '0:/macros/2 - Probe mug (probe fitted)'
+const SIDE2_MACRO = '0:/macros/4 - Probe side 2 only (probe fitted)'
 const TRIGGERED = 500 // probeValue is 0 (open) or 1000 (triggered) for a P5 digital probe
 
 type Step = 'idle' | 'wantOpen' | 'wantPress' | 'wantRelease' | 'passed' | 'failed'
@@ -76,6 +77,14 @@ function ProbePanel({ status, send }: ProbePanelProps) {
           title="Probes the mug at X0 Y45, maps 45 points, then parks at Z20 Y85">
           Scan mug surface
         </button>
+        <button className="btn btn-sm btn-outline-primary" disabled={step !== 'passed' || !idle}
+          onClick={() => { send(`M98 P"${SIDE2_MACRO}"`, 'surface scan side 2'); setStep('idle') }}
+          title="Probes only X -150 to -30 (reference X-100 Y45), so artwork on side 1 is not touched">
+          Scan side 2 only
+        </button>
+      </div>
+      <div className="small text-muted mt-2">
+        Use "Scan side 2 only" when side 1 (X −4 to 94) already has glaze on it.
       </div>
     </div>
   )

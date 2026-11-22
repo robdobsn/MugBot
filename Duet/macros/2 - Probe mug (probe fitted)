@@ -7,6 +7,7 @@
 ; The coordinates are then converted to nozzle terms at the reference point.
 ; The nozzle is 10.19mm longer than the probe (paper touch-off 9.04 plus glaze tests 2026-11-18/19).
 M561                            ; clear any old surface map
+M557 X-150:90 Y10:80 S30:17.5   ; whole-mug grid (macro 4 narrows it to side 2)
 G31 P500 X0 Y0 Z0               ; probe frame: Z=0 where the probe triggers
 G91
 G1 Z5 F600                      ; lift a little before moving
