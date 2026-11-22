@@ -12,12 +12,12 @@ const SAFE_Z = 5
 
 const CHECK_POINTS = [
   { name: 'Reference', x: 0, y: 45 },
-  { name: 'Joe centre', x: 45, y: 45 },
-  { name: 'Joe low', x: 45, y: 12 },
-  { name: 'Joe high', x: 45, y: 78 },
-  { name: 'Side 2 centre', x: -100, y: 45 },
-  { name: 'Side 2 low', x: -100, y: 12 },
-  { name: 'Side 2 high', x: -100, y: 78 },
+  { name: 'Joe centre', x: 45, y: 50 },
+  { name: 'Joe low', x: 45, y: 17 },
+  { name: 'Joe high', x: 45, y: 83 },
+  { name: 'Side 2 centre', x: -100, y: 50 },
+  { name: 'Side 2 low', x: -100, y: 17 },
+  { name: 'Side 2 high', x: -100, y: 83 },
 ]
 
 const Z_STEPS = [0.01, 0.05, 0.1, 0.5, 1, 5]
