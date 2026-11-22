@@ -56,6 +56,16 @@ function JobPanel({ session, status, send }: JobPanelProps) {
 
   const parsed = useMemo(() => (gcode ? parseGCode(gcode) : null), [gcode])
   const start = job?.start ?? parsed?.start ?? null
+
+  // Outline of everything the job draws, for the preview and the Frame button
+  const bounds = useMemo(() => {
+    if (!parsed?.strokes.length) return null
+    const xs = parsed.strokes.flatMap((s) => [s.x0, s.x1])
+    const ys = parsed.strokes.flatMap((s) => [s.y0, s.y1])
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
+  }, [parsed])
+  const frameInLimits = !!bounds && bounds.x0 >= LIMITS.xMin && bounds.x1 <= LIMITS.xMax
+    && bounds.y0 >= LIMITS.yMin && bounds.y1 <= LIMITS.yMax
   const zDraw = job?.zDraw ?? 0
   const purge = job?.purgeAmount ?? 3
   const gap = job?.touchGap ?? 0.3
@@ -100,12 +110,33 @@ function JobPanel({ session, status, send }: JobPanelProps) {
             {parsed?.strokes.map((s, i) => (
               <line key={i} x1={sx(s.x0)} y1={sy(s.y0)} x2={sx(s.x1)} y2={sy(s.y1)} stroke="#212529" strokeWidth={0.7} strokeLinecap="round" />
             ))}
+            {bounds && <rect x={sx(bounds.x0)} y={sy(bounds.y1)} width={bounds.x1 - bounds.x0} height={bounds.y1 - bounds.y0}
+              fill="none" stroke="#0d6efd" strokeDasharray="1.5 1" strokeWidth={0.4} />}
             {start && <circle cx={sx(start.x)} cy={sy(start.y)} r={1.5} fill="none" stroke="#198754" strokeWidth={0.6} />}
             {nozzle && <circle cx={sx(nozzle[0])} cy={sy(nozzle[1])} r={1.2} fill="#dc3545" />}
           </svg>
           <div className="small text-muted mb-3">
-            Unwrapped mug: across = rotation (degrees), up = towards the rim. Green ring = start, red dot = nozzle.
+            Unwrapped mug: across = rotation (degrees), up = towards the rim. Green ring = start, red dot = nozzle,
+            blue dashes = outline.
           </div>
+
+          {!printing && !paused && bounds && start && (
+            <div className="small mb-3">
+              <button className="btn btn-sm btn-outline-info" disabled={!idle || !frameInLimits}
+                onClick={() => send([
+                  'G90', `G1 Z${HOVER_Z} F1200`,
+                  `G1 X${bounds.x0.toFixed(3)} Y${bounds.y1.toFixed(3)} F3000`,
+                  `G1 X${bounds.x1.toFixed(3)}`, `G1 Y${bounds.y0.toFixed(3)}`,
+                  `G1 X${bounds.x0.toFixed(3)}`, `G1 Y${bounds.y1.toFixed(3)}`,
+                  `G1 X${start.x} Y${start.y}`,
+                ].join('\n'), 'frame')}>
+                Frame
+              </button>{' '}
+              traces the outline {HOVER_Z} mm off the mug, no glaze, then waits at the start
+              (X {bounds.x0.toFixed(0)}…{bounds.x1.toFixed(0)}°, Y {bounds.y0.toFixed(0)}…{bounds.y1.toFixed(0)} mm)
+              {!frameInLimits && <span className="text-danger"> – outside the machine limits</span>}
+            </div>
+          )}
 
           {!printing && !paused && (
             <>
