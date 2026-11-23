@@ -42,17 +42,26 @@ function JobPanel({ session, status, send }: JobPanelProps) {
   const [gcode, setGcode] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [heightSet, setHeightSet] = useState(false)
+  const [loadTry, setLoadTry] = useState(0)
 
-  // Load the drawing file from the Duet SD card whenever the job changes
+  // A new job means the drawing height has to be set again
+  useEffect(() => setHeightSet(false), [job?.drawFile])
+
+  // Load the drawing file from the Duet SD card whenever the job changes; if the Duet can't be
+  // reached, keep retrying every 5 s
   useEffect(() => {
     setGcode(null)
     setLoadError(null)
-    setHeightSet(false)
     if (!job?.drawFile) return
+    let retry: ReturnType<typeof setTimeout> | undefined
     downloadFile(job.drawFile)
       .then(setGcode)
-      .catch((e) => setLoadError(`Could not load ${job.drawFile}: ${e}`))
-  }, [job?.drawFile])
+      .catch((e) => {
+        setLoadError(`Could not load ${job.drawFile}: ${e} – retrying`)
+        retry = setTimeout(() => setLoadTry((n) => n + 1), 5000)
+      })
+    return () => clearTimeout(retry)
+  }, [job?.drawFile, loadTry])
 
   const parsed = useMemo(() => (gcode ? parseGCode(gcode) : null), [gcode])
   const start = job?.start ?? parsed?.start ?? null
