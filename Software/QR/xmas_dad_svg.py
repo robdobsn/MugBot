@@ -1,10 +1,11 @@
 """Build the 'Happy Xmas / Love Dad' design as a two-colour plotter SVG for svg_mug_gcode.py.
 
-Lettering uses a Hershey single-stroke script font, so each letter is a few continuous glaze lines.
-Layers (one per glaze colour, printed as separate jobs that line up because both are placed from the
-whole design's extent):
-  red   - the lettering and the holly berries
-  green - the holly leaves
+"Happy Xmas" is inflated balloon lettering: Hershey single-stroke sans letters thickened, filled with
+green lines that follow the letter outline inwards, and ringed in red just outside. "Love Dad x" is a
+single-stroke script. Layers (one per glaze colour, printed as separate jobs that line up because both
+are placed from the whole design's extent):
+  green - balloon letter fill, holly leaves (print first)
+  red   - balloon letter outlines, "Love Dad x", holly berries
 
   python xmas_dad_svg.py ../../Drawings/designs/xmas-dad.svg
 """
@@ -12,6 +13,8 @@ import math
 import sys
 
 from HersheyFonts import HersheyFonts
+from shapely.geometry import LineString, Polygon
+from shapely.ops import unary_union
 
 
 def text_lines(text, font, size):
@@ -40,6 +43,32 @@ def place(lines, cx, top):
     x0, y0, x1, _ = bounds(lines)
     dx, dy = cx - (x0 + x1) / 2, top - y0
     return [[(x + dx, y + dy) for x, y in l] for l in lines]
+
+
+def rings(geom, min_area=0.0):
+    """Boundary rings of a (multi)polygon, skipping holes smaller than min_area mm^2."""
+    polys = [geom] if isinstance(geom, Polygon) else list(getattr(geom, "geoms", []))
+    out = []
+    for p in polys:
+        if p.is_empty:
+            continue
+        out.append(list(p.exterior.coords))
+        out += [list(i.coords) for i in p.interiors if Polygon(i).area >= min_area]
+    return out
+
+
+def balloon(lines, radius, line_w, pitch, gap):
+    """Inflate single-stroke lettering: (fill rings working inwards from the edge, outline rings outside)."""
+    fat = unary_union([LineString(l).buffer(radius, quad_segs=12) for l in lines if len(l) > 1])
+    fill, d = [], line_w / 2
+    while True:
+        g = fat.buffer(-d, quad_segs=8)
+        if g.is_empty:
+            break
+        fill += rings(g)
+        d += pitch
+    outline = rings(fat.buffer(gap + line_w / 2, quad_segs=12), min_area=6.0)
+    return fill, outline
 
 
 def holly_leaf(length, width, spikes=4, bend=1.2):
@@ -84,18 +113,23 @@ def main():
     red, green = [], []
 
     # Holly sprig on top: two leaves from a point, three berries where they meet
-    hx, hy = cx, 9.0
-    green += rotate([[(x, -y) for x, y in l] for l in holly_leaf(16, 8)], math.radians(195), hx - 1.5, hy + 0.5)
-    green += rotate(holly_leaf(16, 8), math.radians(-15), hx + 1.5, hy + 0.5)
-    for bx, by in [(-2.2, 1.6), (2.2, 1.6), (0, -1.2)]:
-        red += berry(hx + bx, hy + by, 1.5)
+    hx, hy = cx, 6.0
+    green += rotate([[(x, -y) for x, y in l] for l in holly_leaf(13, 6.5)], math.radians(195), hx - 1.3, hy + 0.4)
+    green += rotate(holly_leaf(13, 6.5), math.radians(-15), hx + 1.3, hy + 0.4)
+    for bx, by in [(-1.9, 1.4), (1.9, 1.4), (0, -1.0)]:
+        red += berry(hx + bx, hy + by, 1.3)
 
-    # Lettering: Happy / Xmas / Love Dad x
-    top = 14.5
-    for text, size, gap in [("Happy", 15, 2.5), ("Xmas", 15, 4.0), ("Love Dad x", 11, 0)]:
-        lines = place(text_lines(text, "scriptc", size), cx, top)
-        red += lines
-        top = bounds(lines)[3] + gap
+    # Balloon "Happy" / "Xmas": green fill, red outline
+    top = 12.5
+    for text in ["Happy", "Xmas"]:
+        lines = place(text_lines(text, "futural", 16.5), cx, top)
+        fill, outline = balloon(lines, radius=1.5, line_w=0.95, pitch=0.8, gap=0.7)
+        green += fill
+        red += outline
+        top = bounds(outline)[3] + 1.5
+
+    # "Love Dad x" in red script
+    red += place(text_lines("Love Dad x", "scriptc", 10), cx, top + 0.5)
 
     allx0, ally0, allx1, ally1 = bounds(red + green)
     pad = 2
