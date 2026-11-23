@@ -21,9 +21,20 @@ from qr_mug_gcode import MugMap, draw_gcode, write_job
 PX = 10  # occupancy raster pixels per mm
 
 
-def read_svg_paths(path):
-    """Polylines from <path d="M x y L x y ..."> (absolute M/L only), in SVG units."""
+def read_svg_paths(path, layer=None):
+    """Polylines from <path d="M x y L x y ..."> (absolute M/L only), in SVG units: (all, chosen) where
+    chosen is just those inside <g id="layer"> (or all of them if no layer is given)."""
     svg = open(path, encoding="utf-8").read()
+    every = parse_paths(svg)
+    if not layer:
+        return every, every
+    m = re.search(r'<g[^>]*\sid="%s"[^>]*>(.*?)</g>' % re.escape(layer), svg, re.S)
+    if not m:
+        raise SystemExit(f"No layer <g id=\"{layer}\"> in {path}")
+    return every, parse_paths(m.group(1))
+
+
+def parse_paths(svg):
     out = []
     for d in re.findall(r'\sd="([^"]*)"', svg):
         if re.search(r"[A-KN-Za-km-z]", d):
@@ -85,7 +96,9 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--name", default="sketch")
     ap.add_argument("--height", type=float, default=70.0, help="drawing height on the mug, mm")
-    ap.add_argument("--spacing", type=float, default=2.0, help="closest two glaze lines may be, centre to centre, mm")
+    ap.add_argument("--spacing", type=float, default=2.0,
+                    help="closest two glaze lines may be, centre to centre, mm; 0 = keep every stroke (lettering)")
+    ap.add_argument("--layer", help="draw only this <g id=...> layer (one glaze colour), placed from the whole drawing")
     ap.add_argument("--min-length", type=float, default=1.5, help="drop strokes (or pieces) shorter than this, mm")
     ap.add_argument("--diameter", type=float, default=82.0)
     ap.add_argument("--cx", type=float, default=45.0, help="centre X (deg)")
@@ -101,13 +114,17 @@ def main():
     ap.add_argument("--purge", type=float, default=6.0)
     a = ap.parse_args()
 
-    paths = read_svg_paths(a.svg)
-    allp = np.concatenate([np.array(p) for p in paths])
+    every, paths = read_svg_paths(a.svg, a.layer)
+    allp = np.concatenate([np.array(p) for p in every])  # all layers, so colours line up
     (x0, y0), (x1, y1) = allp.min(0), allp.max(0)
     s = a.height / (y1 - y0)
     w = (x1 - x0) * s
     mm_paths = [[((x - x0) * s, (y - y0) * s) for x, y in p] for p in paths]
-    kept = [simplify(p, 0.05) for p in thin(mm_paths, w, a.height, a.spacing, a.min_length)]
+    if a.spacing > 0:
+        kept = thin(mm_paths, w, a.height, a.spacing, a.min_length)
+    else:
+        kept = [p for p in mm_paths if length(p) >= a.min_length]
+    kept = [simplify(p, 0.05) for p in kept]
 
     # Nearest-first order, reversing strokes where that is shorter
     order, left, pos = [], list(range(len(kept))), (0.0, 0.0)
