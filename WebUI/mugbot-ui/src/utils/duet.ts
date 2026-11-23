@@ -10,6 +10,9 @@ export interface DuetStatus {
   fractionPrinted: number // 0-1 while printing from SD
   babystep: number // Z babystep offset in mm (M290)
   probeValue: number // Z probe reading: 0 = not triggered, 1000 = triggered (P5 digital probe)
+  uptime: number // seconds since the board started
+  speedFactor: number // % (M220)
+  flowFactor: number // % (M221)
 }
 
 async function get(path: string): Promise<Response> {
@@ -34,6 +37,9 @@ export async function getStatus(): Promise<DuetStatus> {
     fractionPrinted: json.fractionPrinted ?? 0,
     babystep: json.params?.babystep ?? 0,
     probeValue: json.sensors?.probeValue ?? -1,
+    uptime: json.time ?? 0,
+    speedFactor: json.params?.speedFactor ?? 100,
+    flowFactor: json.params?.extrFactors?.[0] ?? 100,
   }
 }
 
@@ -61,6 +67,7 @@ export async function downloadFile(path: string): Promise<string> {
 
 // Upload a file to the SD card (RRF expects the raw file as the body)
 export async function uploadFile(path: string, content: string): Promise<void> {
+  await connect() // RRF only accepts uploads straight after rr_connect
   const res = await fetch(`${BASE}/rr_upload?name=${encodeURIComponent(path)}`, { method: 'POST', body: content })
   const json = await res.json()
   if (json.err !== 0) throw new Error(`Upload of ${path} failed (err ${json.err})`)

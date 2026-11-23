@@ -65,7 +65,7 @@ class MugMap:
 
 
 def qr_matrix(text, version, error):
-    qr = segno.make(text, version=version, error=error, boost_error=False)
+    qr = segno.make(text, version=version, error=error, boost_error=False, micro=False)
     return qr, [list(r) for r in qr.matrix]
 
 
@@ -172,10 +172,11 @@ def main():
     ap.add_argument("text")
     ap.add_argument("out_dir")
     ap.add_argument("--name", default="qr")
-    ap.add_argument("--version", type=int, default=1)
+    ap.add_argument("--version", type=int, default=1, help="QR version; 0 = the smallest that fits")
     ap.add_argument("--error", default="M")
     ap.add_argument("--module", type=float, default=1.6, help="module size mm (apparent size with --view-distance)")
-    ap.add_argument("--lines", type=int, default=2, help="glaze lines per module row")
+    ap.add_argument("--size", type=float, default=0.0, help="whole code size mm (sets --module)")
+    ap.add_argument("--lines", type=int, default=2, help="glaze lines per module row; 0 = about one per 0.8 mm")
     ap.add_argument("--bead", type=float, default=0.8, help="bead width mm (ends of runs are pulled in by half this)")
     ap.add_argument("--shrink", type=float, default=0.0, help="draw dark areas this much smaller on each edge (mm)")
     ap.add_argument("--view-distance", type=float, default=0.0,
@@ -196,8 +197,12 @@ def main():
     ap.add_argument("--mirror", action="store_true", help="flip left/right")
     a = ap.parse_args()
 
-    qr, rows = qr_matrix(a.text, a.version, a.error)
+    qr, rows = qr_matrix(a.text, a.version or None, a.error)
     n = len(rows)
+    if a.size:
+        a.module = a.size / n
+    if not a.lines:
+        a.lines = max(2, min(5, round(a.module / 0.8)))
     size = n * a.module
     mug = MugMap(size, a.diameter, a.cx, a.cy, a.view_distance, a.mirror)
     mm_per_deg = math.pi * a.diameter / 360.0
