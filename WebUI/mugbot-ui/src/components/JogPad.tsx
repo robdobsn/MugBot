@@ -27,13 +27,16 @@ function JogPad({ status, send, mug }: JogPadProps) {
   return (
     <div className="d-flex gap-3 align-items-start flex-wrap">
       <div>
-        <div className="small text-muted mb-1">Round / along the mug</div>
+        <div className="small text-muted mb-1">Along / round the mug (mug lies with its rim to the left)</div>
+        {/* X+ turns the mug anticlockwise seen from the base (machine axis convention) */}
         <div className="jog-cross">
-          <button className={btn} style={{ gridArea: 'up' }} disabled={busy} onClick={() => jog('Y', xy)} title="Towards the rim">▲ rim</button>
-          <button className={btn} style={{ gridArea: 'left' }} disabled={busy} onClick={() => jog('X', -xy)}>◀</button>
+          <button className={btn} style={{ gridArea: 'up' }} disabled={busy} onClick={() => jog('X', -xy)}
+            title="Turn the mug clockwise, looking at the base">▲ CW</button>
+          <button className={btn} style={{ gridArea: 'left' }} disabled={busy} onClick={() => jog('Y', xy)} title="Towards the rim">◀ rim</button>
           <span style={{ gridArea: 'mid' }} className="small text-center align-self-center">{xy} mm</span>
-          <button className={btn} style={{ gridArea: 'right' }} disabled={busy} onClick={() => jog('X', xy)}>▶</button>
-          <button className={btn} style={{ gridArea: 'down' }} disabled={busy} onClick={() => jog('Y', -xy)} title="Towards the base">▼ base</button>
+          <button className={btn} style={{ gridArea: 'right' }} disabled={busy} onClick={() => jog('Y', -xy)} title="Towards the base">base ▶</button>
+          <button className={btn} style={{ gridArea: 'down' }} disabled={busy} onClick={() => jog('X', xy)}
+            title="Turn the mug anticlockwise, looking at the base">▼ CCW</button>
         </div>
         <div className="btn-group btn-group-sm mt-1">
           {XY_STEPS.map((s) => (
