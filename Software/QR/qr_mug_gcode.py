@@ -133,15 +133,20 @@ def plan_strokes(rows, module, lines, bead, shrink, min_hrun, mug):
     return strokes, dot_pts
 
 
-def draw_gcode(paths, diameter, z_draw, z_hop, flow, kick, suck, speed):
+def draw_gcode(paths, diameter, z_draw, z_hop, flow, kick, suck, speed, travel_lift=5.0, travel_min=3.0):
     """G-code for glaze paths given as lists of machine (X deg, Y mm) points: travel to the start,
     plunge pushing `kick`, draw, lift pulling back `suck`. `flow` is uL per mm, or a list with one
-    value per path. Returns (lines, mm of glaze line)."""
+    value per path. Travels longer than travel_min mm go up to z_draw + travel_lift first, so the
+    nozzle can't drag over glaze already on the mug. Returns (lines, mm of glaze line)."""
     mm_per_deg = math.pi * diameter / 360.0
     f_draw = speed * 60  # mm/min on the mug
     flows = flow if isinstance(flow, list) else [flow] * len(paths)
     out, total = [], 0.0
+    prev = None
     for pts, fl in zip(paths, flows):
+        if prev and math.hypot((pts[0][0] - prev[0]) * mm_per_deg, pts[0][1] - prev[1]) > travel_min:
+            out.append(f"G1 Z{z_draw + travel_lift:.2f} F1200")
+        prev = pts[-1]
         out.append(f"G1 X{pts[0][0]:.3f} Y{pts[0][1]:.3f} F3000")
         out.append(f"G1 Z{z_draw:.2f} E{kick:.3f} F1200")
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):

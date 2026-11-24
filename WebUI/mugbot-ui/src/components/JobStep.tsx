@@ -59,7 +59,7 @@ function JobStep({ session, mug, items, onItems, selected, onSelect }: JobStepPr
       const j = await res.json()
       if (j.error) throw new Error(j.error)
       await patchSession({
-        job: { name, description: items.map((i) => i.name).join(' + '), drawFile: j.drawFile, glaze: j.glaze,
+        job: { name, description: items.map((i) => i.name).join(' + '), drawFile: j.drawFile, glaze: j.glaze, rev: Date.now(),
           zDraw: 0, touchGap: 0.3, purgeAmount: 3 },
       })
       logEvent('job prepared', { name, drawFile: j.drawFile, glaze: j.glaze })

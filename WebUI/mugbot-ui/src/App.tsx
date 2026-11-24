@@ -65,7 +65,7 @@ function App() {
 
   const mug = session.mug ?? session.profiles?.[0] ?? DEFAULT_PROFILE
   const setup = session.setup ?? {}
-  const { job: parsed, error: loadError } = useJobFile(session.job?.drawFile, mug.diameter)
+  const { job: parsed, error: loadError } = useJobFile(session.job?.drawFile, mug.diameter, session.job?.rev)
 
   // Part of the job between ◆ and ■: fresh for each pause (starting at the pause point) or each job when idle
   const vs = useMemo(() => (parsed ? vertices(parsed, mug.diameter) : []), [parsed, mug.diameter])

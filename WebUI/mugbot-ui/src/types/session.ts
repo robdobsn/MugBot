@@ -13,6 +13,7 @@ export interface SessionJob {
   start?: { x: number; y: number } // first drawing point; parsed from the file if missing
   bounds?: Area // area the job draws over; parsed from the file if missing
   glaze?: number // uL
+  rev?: number // set when the file is (re)written, so the page reloads a regenerated job with the same name
   notes?: string[]
 }
 

@@ -120,12 +120,12 @@ export function partGCode(job: ParsedJob, a: Vertex, b: Vertex, mode: 'macro' | 
   const startsWithPlunge = /^G1 Z[-\d.]+ E/.test(raw)
   const lead = [
     'G90', 'M83',
-    ...(mode === 'job' ? [`G1 Z${(job.zDraw + 5).toFixed(2)} F1200`] : []),
+    `G1 Z${(job.zDraw + 5).toFixed(2)} F1200`, // never travel low: there may be glaze in the way
     `G1 X${a.x} Y${a.y} F3000`,
     `G1 Z${(job.zDraw + 1.5).toFixed(2)} F1200`,
     ...(startsWithPlunge ? [] : [`G1 Z${job.zDraw.toFixed(2)} F600`, `G1 E${job.kick.toFixed(3)} F300`]),
   ].join('\n') + '\n'
-  const tail = `G1 Z${(job.zDraw + 1.5).toFixed(2)} E${(-job.suck).toFixed(3)} F1200\n` +
+  const tail = `G1 Z${(job.zDraw + 1.5).toFixed(2)} E${(-job.suck).toFixed(3)} F1200\nG1 Z${(job.zDraw + 5).toFixed(2)} F1200\n` +
     (mode === 'job' ? `G1 Z20 F1200\nG1 Y${parkY} F1500\n` : 'M400\n')
   if (mode === 'macro') return lead + raw + tail
   // Pad the lead-in out to exactly a.from bytes with short comment lines
@@ -141,11 +141,11 @@ export function partGCode(job: ParsedJob, a: Vertex, b: Vertex, mode: 'macro' | 
 }
 
 // Load and parse the job's drawing file from the SD card, retrying every 5 s if the board is unreachable
-export function useJobFile(path: string | undefined, diameter: number) {
+export function useJobFile(path: string | undefined, diameter: number, rev?: number) {
   // Results are tagged with the file they came from, so a new job never shows the old one's lines
   const [result, setResult] = useState<{ key: string; job: ParsedJob | null; error: string | null }>({ key: '', job: null, error: null })
   const [attempt, setAttempt] = useState(0)
-  const key = `${path}|${diameter}`
+  const key = `${path}|${diameter}|${rev ?? ''}` // rev changes when a job is regenerated under the same name
   useEffect(() => {
     if (!path) return
     let retry: ReturnType<typeof setTimeout> | undefined
