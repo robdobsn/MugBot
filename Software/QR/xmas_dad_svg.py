@@ -1,8 +1,8 @@
 """Build the 'Happy Xmas / Love Dad' design as a two-colour plotter SVG for svg_mug_gcode.py.
 
 "Happy Xmas" is inflated balloon lettering: Hershey single-stroke sans letters thickened, filled with
-green lines that follow the letter outline inwards, and ringed in red just outside. "Love Dad x" is a
-single-stroke script. Layers (one per glaze colour, printed as separate jobs that line up because both
+green lines that follow the letter outline inwards, and ringed in red just outside. "Love Dad x" and "2026"
+are a single-stroke script. Layers (one per glaze colour, printed as separate jobs that line up because both
 are placed from the whole design's extent):
   green - balloon letter fill, holly leaves (print first)
   red   - balloon letter outlines, "Love Dad x", holly berries
@@ -128,8 +128,10 @@ def main():
         red += outline
         top = bounds(outline)[3] + 1.5
 
-    # "Love Dad x" in red script
-    red += place(text_lines("Love Dad x", "scriptc", 10), cx, top + 0.5)
+    # "Love Dad x" and the year in red script
+    love = place(text_lines("Love Dad x", "scriptc", 10), cx, top + 0.5)
+    red += love
+    red += place(text_lines("2026", "scriptc", 9), cx, bounds(love)[3] + 2.0)
 
     allx0, ally0, allx1, ally1 = bounds(red + green)
     pad = 2
