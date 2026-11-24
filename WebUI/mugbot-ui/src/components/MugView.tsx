@@ -16,14 +16,16 @@ interface MugViewProps {
   strokes?: Stroke[]
   start?: { x: number; y: number } | null
   nozzle?: number[]
-  marker?: { x: number; y: number } | null // redraw point while paused
+  // Part of the job between start ◆ and end ■ (print step), highlighted; clicks report machine X/Y
+  range?: { a: { x: number; y: number }; b: { x: number; y: number }; active: 'a' | 'b'; lines: [number, number][][] } | null
+  onPick?: (x: number, y: number) => void
   items?: DesignItem[]
   selected?: string | null
   onSelect?: (id: string | null) => void
   onItemChange?: (item: DesignItem) => void
 }
 
-function MugView({ mug, scanArea, printed, strokes, start, nozzle, marker, items, selected, onSelect, onItemChange }: MugViewProps) {
+function MugView({ mug, scanArea, printed, strokes, start, nozzle, range, onPick, items, selected, onSelect, onItemChange }: MugViewProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<{ id: string; mode: 'move' | 'size'; x: number; y: number; item: DesignItem } | null>(null)
 
@@ -65,7 +67,15 @@ function MugView({ mug, scanArea, printed, strokes, start, nozzle, marker, items
 
   return (
     <svg ref={svgRef} viewBox={`-2 -2 ${circ + 4} ${mug.height + 4}`} className="w-100 mug-view"
-      onPointerMove={move} onPointerUp={up} onPointerDown={() => onSelect?.(null)}>
+      onPointerMove={move} onPointerUp={up}
+      onPointerDown={(e) => {
+        onSelect?.(null)
+        if (onPick) {
+          const p = toView(e)
+          onPick(x0deg + mmToDeg(mug, p.x), mug.height - p.y)
+        }
+      }}
+      style={{ cursor: onPick ? 'crosshair' : undefined }}>
       <rect x={0} y={0} width={circ} height={mug.height} fill="#fdfdfc" stroke="#adb5bd" strokeWidth={0.4} rx={1} />
       {/* No-go zones round the handle (both ends of the unrolled mug) and the printable area */}
       <rect x={0} y={0} width={sx(l.xMin)} height={mug.height} fill="#f5c2c7" />
@@ -111,9 +121,18 @@ function MugView({ mug, scanArea, printed, strokes, start, nozzle, marker, items
       })}
 
       {start && <circle cx={sx(start.x)} cy={sy(start.y)} r={1.6} fill="none" stroke="#198754" strokeWidth={0.6} />}
-      {marker && (
-        <g transform={`translate(${sx(marker.x)},${sy(marker.y)})`}>
-          <rect x={-1.8} y={-1.8} width={3.6} height={3.6} transform="rotate(45)" fill="#fd7e14" stroke="#fff" strokeWidth={0.4} />
+      {range && (
+        <g>
+          {range.lines.map((l, i) => (
+            <polyline key={i} points={l.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ')} fill="none" stroke="#fd7e14"
+              strokeOpacity={0.75} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" />
+          ))}
+          <g transform={`translate(${sx(range.a.x)},${sy(range.a.y)})`}>
+            <rect x={-1.8} y={-1.8} width={3.6} height={3.6} transform="rotate(45)" fill="#fd7e14"
+              stroke={range.active === 'a' ? '#000' : '#fff'} strokeWidth={0.5} />
+          </g>
+          <rect x={sx(range.b.x) - 1.6} y={sy(range.b.y) - 1.6} width={3.2} height={3.2} fill="#6f42c1"
+            stroke={range.active === 'b' ? '#000' : '#fff'} strokeWidth={0.5} />
         </g>
       )}
       {nozzle && <circle cx={sx(nozzle[0])} cy={sy(nozzle[1])} r={1.3} fill="#dc3545" />}

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { getBedComp, uploadFile, type DuetStatus } from '../utils/duet'
+import { useState } from 'react'
+import { getBedComp, type DuetStatus } from '../utils/duet'
 import { contains, degToMm, limits, mmToDeg, type MugProfile } from '../utils/mug'
-import { drawnPoints, redrawMacro, type ParsedJob } from '../utils/gcode'
+import type { ParsedJob, Vertex } from '../utils/gcode'
 import { logEvent, patchSession, type Session } from '../types/session'
 import JogPad from './JogPad'
+import RangePanel from './RangePanel'
 
 const HOVER_Z = 5
 
@@ -14,15 +15,17 @@ interface PrintStepProps {
   mug: MugProfile
   parsed: ParsedJob | null
   loadError: string | null
-  onMarker: (p: { x: number; y: number } | null) => void
+  // Part of the job between two markers (state held by the page so clicks on the mug can move them)
+  vs: Vertex[]
+  range: { a: number; b: number; active: 'a' | 'b' }
+  setRange: (r: { a: number; b: number; active: 'a' | 'b' }) => void
+  pausedAt: number // index of the last point drawn before the pause
 }
-
-const REDRAW_FILE = '0:/macros/_redraw.g'
 
 interface Touch { name: string; x: number; y: number; z: number }
 
 // Step 4: check heights, set the drawing height, purge, print, and control the print while it runs
-function PrintStep({ session, status, send, mug, parsed, loadError, onMarker }: PrintStepProps) {
+function PrintStep({ session, status, send, mug, parsed, loadError, vs, range, setRange, pausedAt }: PrintStepProps) {
   const job = session.job
   const setup = session.setup ?? {}
   const [touches, setTouches] = useState<Touch[]>([])
@@ -31,9 +34,6 @@ function PrintStep({ session, status, send, mug, parsed, loadError, onMarker }: 
   const [purged, setPurged] = useState(0)
   const [bedComp, setBedComp] = useState<number | null>(null)
   const [gap, setGap] = useState<number>(job?.touchGap ?? 0.3)
-  // Redraw choice, tied to the pause it was made in (the paused file position), so each pause starts afresh
-  const [rd, setRd] = useState<{ at: number; back: number; redrawn: string | null }>({ at: -1, back: 0, redrawn: null })
-  const [redrawError, setRedrawError] = useState<string | null>(null)
 
   const st = status?.status ?? '?'
   const idle = st === 'I'
@@ -43,28 +43,6 @@ function PrintStep({ session, status, send, mug, parsed, loadError, onMarker }: 
   const bounds = job?.bounds ?? parsed?.bounds ?? null
   const purge = job?.purgeAmount ?? 3
   const zDraw = job?.zDraw ?? 0
-
-  // While paused: the points already drawn, newest first, and the one `back` mm before the pause point
-  const pausedAt = paused && status ? status.filePosition : 0
-  const back = rd.at === pausedAt ? rd.back : 0
-  const redrawn = rd.at === pausedAt ? rd.redrawn : null
-  const setBack = (f: (b: number) => number) => setRd({ at: pausedAt, back: f(back), redrawn })
-  const drawn = useMemo(() => (parsed && pausedAt ? drawnPoints(parsed, pausedAt, mug.diameter) : []), [parsed, pausedAt, mug.diameter])
-  const maxBack = drawn.length ? Math.min(80, drawn[drawn.length - 1].back) : 0
-  const redrawFrom = back > 0 ? drawn.find((p) => p.back >= back) ?? drawn[drawn.length - 1] : null
-  useEffect(() => onMarker(redrawFrom ? { x: redrawFrom.x, y: redrawFrom.y } : null), [redrawFrom?.x, redrawFrom?.y]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const redraw = async () => {
-    if (!parsed || !redrawFrom) return
-    setRedrawError(null)
-    try {
-      await uploadFile(REDRAW_FILE, redrawMacro(parsed, redrawFrom, pausedAt))
-      await send(`M98 P"${REDRAW_FILE}"`, `redraw ${redrawFrom.back.toFixed(1)} mm`)
-      setRd({ at: pausedAt, back: 0, redrawn: `${redrawFrom.back.toFixed(1)} mm redrawn` })
-    } catch (e) {
-      setRedrawError(String(e))
-    }
-  }
 
   if (!job) return <p className="text-muted">No job yet – make one in step 3, or ask Claude to load one.</p>
 
@@ -191,6 +169,15 @@ function PrintStep({ session, status, send, mug, parsed, loadError, onMarker }: 
               {!heightSet && <span className="text-muted ms-2">(drawing height not set on this page)</span>}
             </li>
           </ol>
+          {parsed && vs.length > 0 && (
+            <details className="mb-3">
+              <summary className="small fw-semibold">Print part of the job</summary>
+              <div className="small text-muted my-1">
+                To carry on after a print that stopped, or redo a stretch: set ◆ and ■, then set the height and purge as above.
+              </div>
+              <RangePanel job={parsed} vs={vs} sel={range} setSel={setRange} paused={false} pausedAt={pausedAt} status={status} send={send} parkY={l.yMax} />
+            </details>
+          )}
           <div className="d-flex gap-2">
             <button className="btn btn-sm btn-outline-dark" disabled={!idle}
               onClick={() => send(`G90\nG1 Z20 F1200\nG1 Y${l.yMax} F1500`, 'park')}>Lift &amp; park</button>
@@ -225,37 +212,24 @@ function PrintStep({ session, status, send, mug, parsed, loadError, onMarker }: 
             onStep={(d) => send(`M220 S${Math.max(10, status.speedFactor + d)}`, `speed ${status.speedFactor + d}%`)} />
           {paused && (
             <div className="border rounded p-2 mt-3 small bg-light">
-              <div className="fw-semibold mb-1">Paused – the nozzle is lifted 30 mm. Clear it, then:</div>
+              <div className="fw-semibold mb-1">Paused – the nozzle is lifted 10 mm and moved 10 mm past the base. Clear it, then:</div>
               <div className="mb-2">
-                <button className="btn btn-sm btn-outline-secondary" onClick={() => { setPurged((p) => p + purge); send(`M83
-G1 E${purge} F300`, `purge ${purge}uL (paused)`) }}>
+                <button className="btn btn-sm btn-outline-secondary" onClick={() => { setPurged((p) => p + purge); send(`M83\nG1 E${purge} F300`, `purge ${purge}uL (paused)`) }}>
                   Purge {purge} µL
                 </button>{' '}
                 until glaze flows again{purged > 0 && <span className="text-muted"> ({purged} µL so far)</span>}
               </div>
               <div className="mb-1">
-                If the glaze stopped before you paused, redraw from <strong>{back.toFixed(1)} mm</strong> back
-                {redrawFrom && <> (orange ◆ on the mug)</>}:
+                If the glaze stopped for a while, set ◆ where it stopped and ■ where it came back (or the pause point), and
+                draw that stretch again. Repeat for other gaps; Resume then carries on from the pause point.
               </div>
-              <div className="d-flex align-items-center gap-2 mb-2">
-                <button className="btn btn-sm btn-outline-secondary" disabled={back <= 0} onClick={() => setBack((b) => Math.max(0, b - 1))}>−1</button>
-                <input type="range" className="form-range" min={0} max={maxBack} step={0.5} value={back}
-                  onChange={(e) => { const v = parseFloat(e.target.value); setBack(() => v) }} disabled={!drawn.length} />
-                <button className="btn btn-sm btn-outline-secondary" disabled={back >= maxBack} onClick={() => setBack((b) => Math.min(maxBack, b + 1))}>+1</button>
-              </div>
-              <button className="btn btn-sm btn-warning" disabled={!redrawFrom} onClick={redraw}>
-                Redraw {redrawFrom ? `${redrawFrom.back.toFixed(1)} mm` : ''} up to the pause point
-              </button>
-              {redrawn && <span className="badge bg-success ms-2">{redrawn} – now Resume</span>}
-              {redrawError && <div className="text-danger">{redrawError}</div>}
-              <div className="text-muted mt-1">
-                Redrawing ends with the nozzle back at the pause point; Resume then carries on from there.
-                {!parsed && ' (The job file has not loaded, so redrawing is not available.)'}
-              </div>
+              {parsed && vs.length
+                ? <RangePanel job={parsed} vs={vs} sel={range} setSel={setRange} paused pausedAt={pausedAt} status={status} send={send} parkY={l.yMax} />
+                : <div className="text-muted">The job file has not loaded, so redrawing is not available.</div>}
             </div>
           )}
           <div className="d-flex flex-wrap gap-2 mt-3">
-            {printing && <button className="btn btn-warning" onClick={() => send('M25', 'pause')}>Pause (lifts 30 mm)</button>}
+            {printing && <button className="btn btn-warning" onClick={() => send('M25', 'pause')}>Pause (moves clear of the mug)</button>}
             {paused && <button className="btn btn-success" onClick={() => send('M24', 'resume')}>Resume</button>}
             {paused && <button className="btn btn-danger" onClick={() => send('M0', 'cancel')}>Cancel job</button>}
           </div>
