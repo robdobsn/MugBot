@@ -13,6 +13,7 @@ export interface DuetStatus {
   uptime: number // seconds since the board started
   speedFactor: number // % (M220)
   flowFactor: number // % (M221)
+  filePosition: number // byte offset in the job file; while paused, the first line not yet run
 }
 
 async function get(path: string): Promise<Response> {
@@ -40,6 +41,7 @@ export async function getStatus(): Promise<DuetStatus> {
     uptime: json.time ?? 0,
     speedFactor: json.params?.speedFactor ?? 100,
     flowFactor: json.params?.extrFactors?.[0] ?? 100,
+    filePosition: json.filePosition ?? 0,
   }
 }
 

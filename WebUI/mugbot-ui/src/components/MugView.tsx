@@ -16,13 +16,14 @@ interface MugViewProps {
   strokes?: Stroke[]
   start?: { x: number; y: number } | null
   nozzle?: number[]
+  marker?: { x: number; y: number } | null // redraw point while paused
   items?: DesignItem[]
   selected?: string | null
   onSelect?: (id: string | null) => void
   onItemChange?: (item: DesignItem) => void
 }
 
-function MugView({ mug, scanArea, printed, strokes, start, nozzle, items, selected, onSelect, onItemChange }: MugViewProps) {
+function MugView({ mug, scanArea, printed, strokes, start, nozzle, marker, items, selected, onSelect, onItemChange }: MugViewProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<{ id: string; mode: 'move' | 'size'; x: number; y: number; item: DesignItem } | null>(null)
 
@@ -110,6 +111,11 @@ function MugView({ mug, scanArea, printed, strokes, start, nozzle, items, select
       })}
 
       {start && <circle cx={sx(start.x)} cy={sy(start.y)} r={1.6} fill="none" stroke="#198754" strokeWidth={0.6} />}
+      {marker && (
+        <g transform={`translate(${sx(marker.x)},${sy(marker.y)})`}>
+          <rect x={-1.8} y={-1.8} width={3.6} height={3.6} transform="rotate(45)" fill="#fd7e14" stroke="#fff" strokeWidth={0.4} />
+        </g>
+      )}
       {nozzle && <circle cx={sx(nozzle[0])} cy={sy(nozzle[1])} r={1.3} fill="#dc3545" />}
     </svg>
   )

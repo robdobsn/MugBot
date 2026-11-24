@@ -19,6 +19,7 @@ function App() {
   const [step, setStep] = useState<StepId>(() => (localStorage.getItem('mugbot.step') as StepId) || 'setup')
   const [selected, setSelected] = useState<string | null>(null)
   const [design, setDesign] = useState<DesignItem[]>([])
+  const [marker, setMarker] = useState<{ x: number; y: number } | null>(null)
   const lastEdit = useRef(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -101,13 +102,14 @@ function App() {
               {step === 'mug' && <MugStep key={mug.name} session={session} send={duet.send} />}
               {step === 'setup' && <SetupStep session={session} status={duet.status} send={duet.send} mug={mug} jobArea={jobArea} />}
               {step === 'job' && <JobStep session={session} mug={mug} items={design} onItems={editDesign} selected={selected} onSelect={setSelected} />}
-              {step === 'print' && <PrintStep session={session} status={duet.status} send={duet.send} mug={mug} parsed={parsed} loadError={loadError} />}
+              {step === 'print' && <PrintStep session={session} status={duet.status} send={duet.send} mug={mug} parsed={parsed} loadError={loadError} onMarker={setMarker} />}
             </div></div>
           </div>
           <div className="col-lg-7">
             <div className="card"><div className="card-body p-2">
               <MugView mug={mug} scanArea={setup.scan?.area} printed={session.printed}
                 strokes={parsed?.strokes} start={step === 'print' ? parsed?.start ?? null : null} nozzle={duet.status?.xyz}
+                marker={step === 'print' && duet.status?.status === 'S' ? marker : null}
                 items={step === 'job' ? design : undefined} selected={selected} onSelect={setSelected}
                 onItemChange={step === 'job' ? (it) => editDesign(design.map((d) => (d.id === it.id ? it : d))) : undefined} />
               <div className="small text-muted px-1">
