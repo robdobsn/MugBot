@@ -53,7 +53,8 @@ function SetupStep({ session, status, send, mug, jobArea }: SetupStepProps) {
       next[k] = setup[k]
     }
     next[key] = value
-    patchSession({ setup: next as SetupState })
+    // steps a and b put the limits back on
+    patchSession({ setup: next as SetupState, ...(key === 'xZero' || key === 'yRef' ? { limitsOff: false } : {}) })
     logEvent(`setup: ${key}`)
   }
 
@@ -113,7 +114,7 @@ function SetupStep({ session, status, send, mug, jobArea }: SetupStepProps) {
         <Step setup={setup} k="xZero" n="a" title="Handle straight down">
           <p className="small mb-1">Turn the mug on its holder until the handle points at the floor.</p>
           <button className="btn btn-sm btn-warning" disabled={!idle}
-            onClick={() => { send(`${limitsGCode(mug)}\nG92 X0`, 'set X0 (handle down)'); done('xZero') }}>
+            onClick={() => { send(`${limitsGCode(mug, false)}\nG92 X0`, 'set X0 (handle down)'); done('xZero') }}>
             Handle is down
           </button>{' '}
           <button className="btn btn-sm btn-outline-secondary" disabled={!idle}
@@ -130,13 +131,13 @@ function SetupStep({ session, status, send, mug, jobArea }: SetupStepProps) {
           </p>
           <div className="d-flex flex-wrap gap-2 align-items-center">
             <button className="btn btn-sm btn-warning" disabled={!idle || !setup.xZero}
-              onClick={() => { send(`G92 Y${(mug.height / 2).toFixed(2)}`, 'set Y (half height)'); done('yRef') }}>
+              onClick={() => { send(`G92 Y${(mug.height / 2).toFixed(2)}\n${limitsGCode(mug)}`, 'set Y (half height)'); done('yRef') }}>
               Nozzle at half height
             </button>
             <span className="small text-muted">or, lined up with a known edge, Y =</span>
             <input className="form-control form-control-sm" style={{ width: 70 }} value={knownY} onChange={(e) => setKnownY(e.target.value)} />
             <button className="btn btn-sm btn-outline-warning" disabled={!idle || !setup.xZero || !(parseFloat(knownY) > 0)}
-              onClick={() => { send(`G92 Y${parseFloat(knownY)}`, `set Y${knownY} (known edge)`); done('yRef') }}>
+              onClick={() => { send(`G92 Y${parseFloat(knownY)}\n${limitsGCode(mug)}`, `set Y${knownY} (known edge)`); done('yRef') }}>
               Set
             </button>
           </div>

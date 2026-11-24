@@ -47,10 +47,15 @@ export function limits(m: MugProfile): Limits {
 }
 
 // G-code that sets the machine's soft limits for this mug
-export function limitsGCode(m: MugProfile): string {
+// G-code that sets the machine's soft limits for this mug. Until Y has been referenced to the mug (set-up
+// step b) the Y position means nothing, so Y is left unrestricted (yKnown = false).
+export function limitsGCode(m: MugProfile, yKnown = true): string {
   const l = limits(m)
-  return `M208 X${l.xMin} Y${l.yMin} S1\nM208 X${l.xMax} Y${l.yMax} S0\nM564 S1 H0`
+  const y0 = yKnown ? l.yMin : -200, y1 = yKnown ? l.yMax : 200
+  return `M208 X${l.xMin} Y${y0} S1\nM208 X${l.xMax} Y${y1} S0\nM564 S1 H0`
 }
+
+export const LIMITS_OFF = 'M564 S0'
 
 export interface Area { x0: number; x1: number; y0: number; y1: number } // degrees, mm
 

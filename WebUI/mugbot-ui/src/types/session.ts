@@ -62,6 +62,7 @@ export interface Session {
   profiles?: MugProfile[]
   mug?: MugProfile // profile of the mug on the machine
   setup?: SetupState
+  limitsOff?: boolean // soft limits switched off from the status bar (M564 S0)
   printed?: PrintedItem[] // artwork already on this mug
   design?: DesignItem[]
   job?: SessionJob

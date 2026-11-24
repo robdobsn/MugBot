@@ -29,7 +29,10 @@ function MugStep({ session, send }: MugStepProps) {
     const others = profiles.filter((q) => q.name !== p.name)
     await patchSession({ mug: p, profiles: [...others, p].sort((a, b) => a.name.localeCompare(b.name)) })
     // The limits only matter once the mug is set up; keep the machine in step if it is
-    if (session.setup?.xZero) send(limitsGCode(p), 'mug limits')
+    if (session.setup?.xZero) {
+      send(limitsGCode(p, !!session.setup.yRef), 'mug limits')
+      patchSession({ limitsOff: false })
+    }
   }
 
   return (

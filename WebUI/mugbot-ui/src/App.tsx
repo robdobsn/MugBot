@@ -58,7 +58,7 @@ function App() {
     if (known === undefined) {
       patchSession({ setup: { ...session.setup, boot } })
     } else if (Math.abs(boot - known) > 60000) {
-      patchSession({ setup: { boot }, message: 'The MugBot was reset (emergency stop or power cut), so the mug positions are lost. Do the set-up (step 2) again.' })
+      patchSession({ setup: { boot }, limitsOff: false, message: 'The MugBot was reset (emergency stop or power cut), so the mug positions are lost. Do the set-up (step 2) again.' })
       logEvent('board reset detected – set-up cleared')
     }
   }, [status?.uptime, session.updated]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,7 +112,7 @@ function App() {
 
   return (
     <div className="app">
-      <StatusBar status={duet.status} error={duet.error} host={session.duetHost} send={duet.send} />
+      <StatusBar status={duet.status} error={duet.error} host={session.duetHost} send={duet.send} limitsOff={session.limitsOff} />
       {session.message && (
         <div className="alert alert-primary rounded-0 py-2 small mb-0 d-flex" style={{ whiteSpace: 'pre-wrap' }}>
           <div className="flex-grow-1">{session.message}</div>
