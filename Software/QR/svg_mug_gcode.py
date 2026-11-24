@@ -99,6 +99,8 @@ def main():
     ap.add_argument("--spacing", type=float, default=2.0,
                     help="closest two glaze lines may be, centre to centre, mm; 0 = keep every stroke (lettering)")
     ap.add_argument("--layer", help="draw only this <g id=...> layer (one glaze colour), placed from the whole drawing")
+    ap.add_argument("--frame", help="x0,y0,x1,y1 in SVG units to scale and centre from, instead of the drawing's own extent "
+                                     "(keeps an already-printed layer in place when the design grows)")
     ap.add_argument("--min-length", type=float, default=1.5, help="drop strokes (or pieces) shorter than this, mm")
     ap.add_argument("--diameter", type=float, default=82.0)
     ap.add_argument("--cx", type=float, default=45.0, help="centre X (deg)")
@@ -117,6 +119,8 @@ def main():
     every, paths = read_svg_paths(a.svg, a.layer)
     allp = np.concatenate([np.array(p) for p in every])  # all layers, so colours line up
     (x0, y0), (x1, y1) = allp.min(0), allp.max(0)
+    if a.frame:
+        x0, y0, x1, y1 = (float(v) for v in a.frame.split(","))
     s = a.height / (y1 - y0)
     w = (x1 - x0) * s
     mm_paths = [[((x - x0) * s, (y - y0) * s) for x, y in p] for p in paths]

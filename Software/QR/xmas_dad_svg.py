@@ -1,11 +1,11 @@
 """Build the 'Happy Xmas / Love Dad' design as a two-colour plotter SVG for svg_mug_gcode.py.
 
 "Happy Xmas" is inflated balloon lettering: Hershey single-stroke sans letters thickened, filled with
-green lines that follow the letter outline inwards, and ringed in red just outside. "Love Dad x" and "2026"
-are a single-stroke script. Layers (one per glaze colour, printed as separate jobs that line up because both
+green lines that follow the letter outline inwards, and ringed in red just outside. "Joe", "Love Dad x" and
+"2026" are a single-stroke script. Layers (one per glaze colour, printed as separate jobs that line up because both
 are placed from the whole design's extent):
   green - balloon letter fill, holly leaves (print first)
-  red   - balloon letter outlines, "Love Dad x", holly berries
+  red   - balloon letter outlines, "Joe", "Love Dad x", "2026", holly berries
 
   python xmas_dad_svg.py ../../Drawings/designs/xmas-dad.svg
 """
@@ -128,10 +128,14 @@ def main():
         red += outline
         top = bounds(outline)[3] + 1.5
 
-    # "Love Dad x" and the year in red script
-    love = place(text_lines("Love Dad x", "scriptc", 10), cx, top + 0.5)
-    red += love
-    red += place(text_lines("2026", "scriptc", 9), cx, bounds(love)[3] + 2.0)
+    # Who it's for, from whom, and the year, in red script. Added after the green was printed, so this block
+    # only grows downwards: everything above it (and the green) keeps its place in the old frame
+    # (svg_mug_gcode.py --frame 2,2,59.795,64.083).
+    t = top - 0.3
+    for text, size, gap in [("Joe", 9.5, 0.8), ("Love Dad x", 9, 1.2), ("2026", 7.5, 0)]:
+        lines = place(text_lines(text, "scriptc", size), cx, t)
+        red += lines
+        t = bounds(lines)[3] + gap
 
     allx0, ally0, allx1, ally1 = bounds(red + green)
     pad = 2
