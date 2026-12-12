@@ -10,15 +10,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 //   PATCH /api/session        -> shallow-merge the JSON body into the session
 //   PUT   /api/session        -> replace the session
 //   POST  /api/session/event  -> append {type, detail} to session.events (the page logs what the user does)
-//   POST  /api/upload?name=   -> save artwork (SVG/PNG) to Drawings/uploads; returns its shape
+//   POST  /api/upload?name=   -> save artwork (SVG/PNG) to ../DesignsAndMedia/Drawings/uploads; returns its shape
 //   GET   /api/files/<name>   -> serve uploaded artwork (SVGs cropped to their drawing)
 //   POST  /api/generate       -> run the Python generators for a design, combine, upload to the Duet
 //   /duet/*                   -> forwarded to the Duet (RRF 2.x sends no CORS headers)
 // The session is saved to session.json so it survives restarts. See src/types/session.ts for the shape.
 const ROOT = path.resolve(__dirname, '../..')
 const SESSION_FILE = path.resolve(__dirname, 'session.json')
-const UPLOADS = path.join(ROOT, 'Drawings', 'uploads')
-const JOBS = path.join(ROOT, 'Drawings', 'jobs')
+const DRAWINGS = path.resolve(ROOT, '..', 'DesignsAndMedia', 'Drawings')
+const UPLOADS = path.join(DRAWINGS, 'uploads')
+const JOBS = path.join(DRAWINGS, 'jobs')
 const GENERATORS = path.join(ROOT, 'Software', 'QR')
 const DEFAULT_DUET = process.env.DUET_HOST || 'http://192.168.86.231'
 const MAX_EVENTS = 200
