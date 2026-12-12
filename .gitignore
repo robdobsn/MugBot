@@ -4,3 +4,9 @@ Thumbs.db
 Duet/macros/SETNETWORK
 
 __pycache__/
+
+# Backups and sliced output
+*.bak
+*.stlbak
+*.dxfbak
+*.gcode
